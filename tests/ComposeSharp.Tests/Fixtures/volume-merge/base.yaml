@@ -1,0 +1,13 @@
+services:
+  app:
+    image: example
+    volumes:
+      - old:/data:ro
+      - logs:/logs
+      - {type: volume, source: current, target: /data, volume: {nocopy: true}}
+  worker:
+    image: example
+volumes:
+  old: {}
+  logs: {}
+  current: {}

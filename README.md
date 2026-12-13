@@ -112,6 +112,8 @@ When expanding YAML, ComposeSharp uses the process environment first and then th
 
 ### Service mounts
 
+When merging several files, service `volumes` entries match by container target. The last supported entry replaces the whole mount at the first position, including repeats within the base file or a list introduced by an overlay. Single-file loading still rejects duplicate mount targets.
+
 Use `ServiceDefinition.Mounts` for both short and long `volumes` entries; `ServiceDefinition.Volumes` contains only the original short strings. Bind sources must exist on the daemon host. Relative paths resolve against the first Compose file, including in overlays. Windows drive prefixes are preserved. Example:
 
 ```yaml
