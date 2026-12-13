@@ -1,0 +1,7 @@
+services:
+  app:
+    volumes:
+      - logs:/data:ro
+  worker:
+    volumes:
+      - current:/extra

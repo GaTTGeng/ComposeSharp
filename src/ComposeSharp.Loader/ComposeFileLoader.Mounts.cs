@@ -61,6 +61,49 @@ public sealed partial class ComposeFileLoader
         return result;
     }
 
+    private static List<object?> NormalizeVolumeTargets(List<object?> entries, string mergeBasePath)
+    {
+        var result = new List<object?>();
+        var positions = new Dictionary<string, int>(StringComparer.Ordinal);
+        var context = new ValidationContext(mergeBasePath, new Dictionary<string, string>());
+        foreach (var entry in entries)
+        {
+            string target;
+            try
+            {
+                target = ReadMountEntry(entry, "volumes", context).Target;
+            }
+            catch (ComposeValidationException)
+            {
+                // Preserve malformed entries for validation. Never move a later replacement
+                // ahead of one with the same target when this list overlays an existing list.
+                positions.Remove(GetListMergeKey(entry, "volumes"));
+                result.Add(entry);
+                continue;
+            }
+
+            if (positions.TryGetValue(target, out var index))
+                result[index] = entry;
+            else
+            {
+                positions.Add(target, result.Count);
+                result.Add(entry);
+            }
+        }
+        return result;
+    }
+
+    private static ComposeMount ReadMountEntry(object? entry, string entryPath, ValidationContext context)
+    {
+        var map = entry switch
+        {
+            string text => ExpandShortMount(text, entryPath, context),
+            Dictionary<object, object?> fields => fields,
+            _ => throw Validation(context, entryPath, "expected a short or long mount.")
+        };
+        return ReadMount(map, entryPath, context);
+    }
+
     private static IReadOnlyList<ComposeMount> ReadMounts(
         Dictionary<object, object?> service, string servicePath, ValidationContext context)
     {
@@ -74,13 +117,7 @@ public sealed partial class ComposeFileLoader
             for (var index = 0; index < entries.Count; index++)
             {
                 var entryPath = $"{path}[{index}]";
-                var map = entries[index] switch
-                {
-                    string text => ExpandShortMount(text, entryPath, context),
-                    Dictionary<object, object?> fields => fields,
-                    _ => throw Validation(context, entryPath, "expected a short or long mount.")
-                };
-                var mount = ReadMount(map, entryPath, context);
+                var mount = ReadMountEntry(entries[index], entryPath, context);
                 if (!targets.Add(mount.Target))
                     throw Validation(context, entryPath + ".target", "duplicate mount target.");
                 mounts.Add(mount);
