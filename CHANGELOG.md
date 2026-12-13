@@ -12,13 +12,14 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `UpAsync`, `CreateAsync`, and `StartAsync` honor long-form `depends_on` conditions for running, healthy and successfully completed replicas, with optional dependencies and per-dependency timeouts. Missing or inactive required dependencies and cycles fail before resource creation. Short syntax retains its effective health-check behavior.
 - `GenerateAsync` preserves long-form dependency conditions and flags. Invalid conditions fail validation before Docker access.
 - `GenerateAsync` returns a normalized YAML snapshot of selected loaded services alongside the project summary, with service selection and an output project-name override.
+- Service mounts can reference existing `external: true` volumes by their logical key or explicit Docker `name`. ComposeSharp checks availability before provisioning, preserves external references in generated YAML and retains them during teardown with the Compose file present.
 - `TopAsync` returns real process listings for running project service containers through the Docker Engine process-list API.
 - `ComposeEventsOptions.OnSubscribed` signals when the Docker event subscription has been issued so callers can avoid racing lifecycle operations against the stream.
 
 ### Changed
 
 - `DownAsync` reverses the selected dependency order. `RestartAsync` propagates explicit restarts to running dependents with `restart: true` unless `NoDeps` is set. Empty service selections no longer target every service in either operation.
-- Service mounts now distinguish binds, named and anonymous volumes, and tmpfs. Bind sources resolve from the first file and must already exist. Project volumes apply driver, options and labels; unsupported mount settings and external volumes fail at load time instead of silently changing meaning.
+- Service mounts now distinguish binds, named and anonymous volumes, and tmpfs. Bind sources resolve from the first file and must already exist. Project volumes apply driver, options and labels; unsupported mount settings fail at load time instead of silently changing meaning.
 
 - Port declarations support long syntax, ranges and multiple host bindings.
 - `ComposeFileMerger.MergeWithEnv` now applies explicit interpolation overrides per call without mutating process-wide environment variables, honors platform-specific key matching, and preserves runtime-specific empty-value behavior.

@@ -73,7 +73,7 @@ public sealed class ComposeService : IComposeService
     }
 
     /// <summary>
-    /// Creates project networks/volumes, then reconciles services in dependency order after their conditions are met.
+    /// Inspects external references and creates project infrastructure, then reconciles services in dependency order.
     /// </summary>
     /// <remarks>A published range for one target port is rejected before resource creation on Windows daemons.</remarks>
     public async Task UpAsync(ComposeProjectContext context, ComposeUpOptions? options = null, CancellationToken cancellationToken = default)
@@ -121,6 +121,7 @@ public sealed class ComposeService : IComposeService
     /// <remarks>
     /// Networks — and volumes when <c>RemoveVolumes</c> is set — are removed only when every defined
     /// service is being torn down, so a partial down cannot break the services left running.
+    /// External names declared in the loaded project are retained even if a stale project label matches.
     /// </remarks>
     public async Task DownAsync(ComposeProjectContext context, ComposeDownOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -160,7 +161,7 @@ public sealed class ComposeService : IComposeService
         {
             await _networks.CleanupNetworksAsync(client, context.ProjectName, cancellationToken);
             if (options?.RemoveVolumes == true)
-                await _networks.CleanupVolumesAsync(client, context.ProjectName, cancellationToken);
+                await _networks.CleanupVolumesAsync(client.Volumes, context.ProjectName, selection.Project, cancellationToken);
         }
     }
 

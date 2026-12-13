@@ -19,10 +19,24 @@ public sealed partial class ComposeFileLoader
             if (value is not null and not Dictionary<object, object?>)
                 throw Validation(context, path, "expected an empty volume declaration or a mapping.");
             var map = (Dictionary<object, object?>?)value ?? [];
-            CheckMountFields(map, path, context, "external", "driver", "driver_opts", "labels");
             ValidateBoolean(map, "external", path + ".external", context);
+            if (map.ContainsKey("external") && GetBool(map, "external") is null)
+                throw Validation(context, path + ".external", "expected an explicit boolean.");
             if (GetBool(map, "external") == true)
-                throw Validation(context, path + ".external", "external volume ownership is not supported.");
+            {
+                CheckMountFields(map, path, context, "external", "name");
+                string? externalName = null;
+                if (map.TryGetValue("name", out var resource))
+                {
+                    if (resource is not string text)
+                        throw Validation(context, path + ".name", "expected a volume name.");
+                    ValidateVolumeName(text, path + ".name", context);
+                    externalName = text;
+                }
+                result.Add(name, new ComposeVolume(name, true, null, null, null) { ExternalName = externalName });
+                continue;
+            }
+            CheckMountFields(map, path, context, "external", "driver", "driver_opts", "labels");
             ValidateOptionalScalar(map, "driver", path + ".driver", context);
             var driver = GetString(map, "driver");
             if (driver is not null && string.IsNullOrWhiteSpace(driver))

@@ -5,7 +5,7 @@ public enum ComposeMountType
 {
     /// <summary>A directory or file on the daemon host.</summary>
     Bind,
-    /// <summary>A project-scoped named volume or an anonymous volume.</summary>
+    /// <summary>A project-managed, external or anonymous volume.</summary>
     Volume,
     /// <summary>A temporary in-memory filesystem.</summary>
     Tmpfs

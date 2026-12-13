@@ -107,15 +107,21 @@ services:
     image: alpine
     volumes:
       - ./config:/config:ro
+      - shared:/shared:ro
       - { type: volume, source: data, target: /data, volume: { nocopy: true } }
       - /anonymous
       - { type: tmpfs, target: /scratch, tmpfs: { size: 1048576 } }
 volumes:
+  shared: { external: true, name: existing-data }
   data:
     driver: local
 ```
 
-`ComposeProject.VolumeDefinitions` retains project volume drivers, `driver_opts` and labels (mapping form). Named volumes use the project prefix and ownership label, even when declared implicitly. Full `DownAsync` retains them unless `RemoveVolumes` is true. To remove still-attached anonymous volumes use `RemoveAsync` with `Volumes = true` before taking the project down. External volumes, custom volume names, unsupported options and invalid paths throw `ComposeValidationException` during loading in both modes. See the [field matrix](docs/compose-field-matrix.md) for the supported subset.
+`ComposeProject.VolumeDefinitions` retains project volume drivers, `driver_opts` and labels (mapping form). Managed volumes use the project prefix and ownership label, even when declared implicitly. Full `DownAsync` retains them unless `RemoveVolumes` is true. To remove still-attached anonymous volumes use `RemoveAsync` with `Volumes = true` before taking the project down. Custom managed names, unsupported options and invalid paths throw `ComposeValidationException` during loading in both modes. See the [field matrix](docs/compose-field-matrix.md) for the supported subset.
+
+For `external: true`, the owner must supply an existing Docker volume. ComposeSharp uses the exact `name` (or the key if omitted), without a project prefix. Only external volumes accept `name`; they cannot set a driver, driver options or labels. ComposeSharp checks selected references before provisioning and again before creating each container. Keep the volume present throughout startup and use: Docker cannot inspect and attach atomically and may create a replacement if the owner removes it between calls.
+
+ComposeSharp does not issue volume create or remove requests for external names. Keep the Compose file available during teardown: declared external volumes survive even `RemoveVolumes = true`. Without the file only project labels are available. Do not give an external volume the consuming project's label or reuse a managed name. External ownership does not imply read-only access; set `read_only` and `volume.nocopy` as needed.
 
 ### Loader diagnostics
 
