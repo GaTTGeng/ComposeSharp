@@ -604,28 +604,41 @@ public sealed class ComposeLoaderValidationTests
     }
 
     [Fact]
-    public void Load_DependencyConditionsAccountForInheritedHealthchecks()
+    public void Load_DependencyOptionsPreserveDefaultsAndOverlaySettings()
     {
         using var files = new ComposeFiles(
-            "services:\n  api:\n    image: app\n    depends_on:\n      healthy:\n        condition: service_healthy\n      started:\n        condition: service_started\n      disabled:\n        condition: service_started\n      completed:\n        condition: service_completed_successfully\n  healthy:\n    image: db\n    healthcheck:\n      test: [CMD, true]\n  started:\n    image: cache\n  disabled:\n    image: cache\n    healthcheck:\n      disable: true\n");
+            """
+            services:
+              api:
+                image: app
+                depends_on:
+                  db: {}
+                  cache: {required: false, restart: true}
+            """,
+            """
+            services:
+              api:
+                depends_on:
+                  cache: {condition: service_healthy}
+            """);
 
-        var diagnostics = ((ComposeProject)files.Load()).Diagnostics;
-
-        Assert.Equal(
-            ["services.api.depends_on.started", "services.api.depends_on.completed"],
-            diagnostics.Select(diagnostic => diagnostic.PropertyPath));
-        Assert.All(diagnostics, diagnostic => Assert.Equal("partially-supported-field", diagnostic.Code));
+        var project = (ComposeProject)files.LoadMerged();
+        Assert.Empty(project.Diagnostics);
+        var service = Assert.Single(project.Services);
+        Assert.Equal(["db", "cache"], service.DependsOn);
+        Assert.Equal(new ComposeDependency("service_started", true, false), service.DependencyOptions["db"]);
+        Assert.Equal(new ComposeDependency("service_healthy", false, true), service.DependencyOptions["cache"]);
     }
 
     [Theory]
-    [InlineData("test: NONE", "service_started", true)]
-    [InlineData("test: NONE", "service_healthy", false)]
-    [InlineData("test: [NONE]", "service_started", false)]
-    [InlineData("test: [NONE]", "service_healthy", true)]
-    [InlineData("disable: true\n      test: NONE", "service_started", false)]
-    [InlineData("disable: true\n      test: NONE", "service_healthy", true)]
-    public void Load_DependencyConditionsDistinguishScalarNoneFromDisabledHealthchecks(
-        string healthcheck, string condition, bool expectDiagnostic)
+    [InlineData("test: NONE", "service_started")]
+    [InlineData("test: NONE", "service_healthy")]
+    [InlineData("test: [NONE]", "service_started")]
+    [InlineData("test: [NONE]", "service_healthy")]
+    [InlineData("disable: true\n      test: NONE", "service_started")]
+    [InlineData("disable: true\n      test: NONE", "service_healthy")]
+    public void Load_DependencyConditionsAreIndependentOfHealthcheckSyntax(
+        string healthcheck, string condition)
     {
         using var files = new ComposeFiles(
             $"services:\n  api:\n    image: app\n    depends_on:\n      db:\n        condition: {condition}\n  db:\n    image: database\n    healthcheck:\n      {healthcheck}\n");
@@ -636,18 +649,30 @@ public sealed class ComposeLoaderValidationTests
             ? ["NONE"]
             : ["CMD-SHELL", "NONE"];
         Assert.Equal(expectedTest, dependency.Healthcheck!.Test);
-        if (expectDiagnostic)
+        Assert.Empty(project.Diagnostics);
+        Assert.Equal(condition, project.Services[0].DependencyOptions["db"].Condition);
+    }
+
+    [Theory]
+    [InlineData("condition")]
+    [InlineData("restart")]
+    [InlineData("required")]
+    public async Task Up_InvalidDependencySettingsFailBeforeDockerAccess(string field)
+    {
+        using var files = new ComposeFiles(
+            $"services:\n  api:\n    image: app\n    depends_on:\n      db:\n        {field}: private-value\n");
+        var context = new ComposeProjectContext
         {
-            var diagnostic = Assert.Single(project.Diagnostics);
-            Assert.Equal(files.PrimaryPath, diagnostic.SourceFile);
-            Assert.Equal("services.api.depends_on.db", diagnostic.PropertyPath);
-            Assert.Equal("api", diagnostic.ServiceName);
-            Assert.Equal("partially-supported-field", diagnostic.Code);
-        }
-        else
-        {
-            Assert.Empty(project.Diagnostics);
-        }
+            ProjectName = "dependencies",
+            WorkingDirectory = files.DirectoryPath,
+            ComposeFileName = "compose.yaml",
+            SocketPath = "npipe://./pipe/compose-sharp-validation-test-missing"
+        };
+
+        var error = await Assert.ThrowsAsync<ComposeValidationException>(() => new ComposeService().UpAsync(context));
+        Assert.Equal($"services.api.depends_on.db.{field}", error.PropertyPath);
+        Assert.Equal("api", error.ServiceName);
+        Assert.DoesNotContain("private-value", error.ToString());
     }
 
     [Fact]
@@ -664,12 +689,12 @@ public sealed class ComposeLoaderValidationTests
     {
         using var files = new ComposeFiles(
             "services:\n  api:\n    image: app\n    depends_on:\n      db: {}\n  db:\n    image: database\n  db.prod:\n    image: database\n",
-            "services:\n  api:\n    depends_on:\n      db.prod:\n        condition: service_completed_successfully\n");
+            "services:\n  api:\n    depends_on:\n      db.prod:\n        condition: service_completed_successfully\n        future: value\n");
 
         var diagnostic = Assert.Single(((ComposeProject)files.LoadMerged()).Diagnostics);
 
         Assert.Equal(Path.GetFullPath(files.OverlayPath!), diagnostic.SourceFile);
-        Assert.Equal("services.api.depends_on[\"db.prod\"]", diagnostic.PropertyPath);
+        Assert.Equal("services.api.depends_on[\"db.prod\"].future", diagnostic.PropertyPath);
     }
 
     [Fact]
@@ -921,7 +946,7 @@ public sealed class ComposeLoaderValidationTests
 
     [Theory]
     [InlineData("access_token: hidden-service-value", "services.api.access_token")]
-    [InlineData("depends_on:\n      db:\n        condition: service_started\n  db:\n    image: database\n    healthcheck:\n      test: NONE", "services.api.depends_on.db")]
+    [InlineData("depends_on:\n      db:\n        future: hidden-service-value", "services.api.depends_on.db.future")]
     public async Task Up_StrictModeRejectsUnsupportedFieldsBeforeDockerAccess(string properties, string expectedPath)
     {
         using var files = new ComposeFiles(

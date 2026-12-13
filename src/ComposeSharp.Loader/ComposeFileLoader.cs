@@ -231,7 +231,12 @@ public sealed partial class ComposeFileLoader
             var servicePath = $"services.{serviceName}";
             var serviceContext = validation.ForService(serviceName, servicePath, AppendPathSegment("services", serviceName));
             var mounts = ReadMounts(map, servicePath, serviceContext);
-            services.Add(ParseService(serviceName, map, composePath) with { Mounts = mounts });
+            var dependencies = ReadDependencies(map, servicePath, serviceContext);
+            services.Add(ParseService(serviceName, map, composePath, dependencies.Names) with
+            {
+                Mounts = mounts,
+                DependencyOptions = dependencies.Options
+            });
             if (TryGetValue(map, "ports", out var portsValue) && portsValue is List<object?> ports)
             {
                 for (var index = 0; index < ports.Count; index++)
@@ -352,7 +357,7 @@ public sealed partial class ComposeFileLoader
                 }
             }
 
-            AddPartialDiagnostics(service, services, projectNetworks, serviceName, displayPath, serviceContext, diagnostics);
+            AddPartialDiagnostics(service, projectNetworks, serviceName, displayPath, serviceContext, diagnostics);
         }
 
         AddProjectResourceDiagnostics(root, "networks", context, diagnostics);
@@ -364,7 +369,6 @@ public sealed partial class ComposeFileLoader
 
     private static void AddPartialDiagnostics(
         Dictionary<object, object?> service,
-        Dictionary<object, object?> services,
         IReadOnlyList<string> projectNetworks,
         string serviceName,
         string servicePath,
@@ -390,11 +394,17 @@ public sealed partial class ComposeFileLoader
         {
             foreach (var (dependencyName, dependencyValue) in dependencyMap)
             {
-                var dependencyKey = dependencyName.ToString() ?? string.Empty;
-                if (IsMeaningful(dependencyValue) && !IsDependencyConditionApplied(dependencyValue, dependencyKey, services))
-                    AddDiagnostic(diagnostics, context,
-                        AppendPathSegment($"{servicePath}.depends_on", dependencyKey), serviceName,
-                        "partially-supported-field", "Long-form dependency conditions and options are not applied.");
+                if (dependencyValue is not Dictionary<object, object?> options) continue;
+                var path = AppendPathSegment($"{servicePath}.depends_on", dependencyName.ToString()!);
+                foreach (var (field, fieldValue) in options)
+                {
+                    var key = field.ToString()!;
+                    if (key is "condition" or "required" or "restart" ||
+                        key.StartsWith("x-", StringComparison.Ordinal) || !IsMeaningful(fieldValue))
+                        continue;
+                    AddDiagnostic(diagnostics, context, AppendPathSegment(path, key), serviceName,
+                        "unsupported-field", "This dependency option is not applied.");
+                }
             }
         }
 
@@ -644,49 +654,6 @@ public sealed partial class ComposeFileLoader
             _ => false
         };
     }
-
-    private static bool IsDependencyConditionApplied(
-        object? dependencyValue,
-        string dependencyName,
-        Dictionary<object, object?> services)
-    {
-        if (dependencyValue is not Dictionary<object, object?> options ||
-            !TryGetValue(options, "condition", out var conditionValue) ||
-            conditionValue is not string condition ||
-            !TryGetValue(services, dependencyName, out var dependency) ||
-            dependency is not Dictionary<object, object?> dependencyService)
-            return false;
-
-        var hasHealthcheck = TryGetValue(dependencyService, "healthcheck", out var healthcheckValue) &&
-                             healthcheckValue is Dictionary<object, object?> healthcheck &&
-                             !(TryGetValue(healthcheck, "disable", out var disabled) && IsTrue(disabled)) &&
-                             TryGetValue(healthcheck, "test", out var test) && IsMeaningful(test) &&
-                             !IsDisabledHealthcheckTest(test);
-        var healthcheckDisabled = TryGetValue(dependencyService, "healthcheck", out healthcheckValue) &&
-                                  healthcheckValue is Dictionary<object, object?> explicitHealthcheck &&
-                                  ((TryGetValue(explicitHealthcheck, "disable", out var disableValue) && IsTrue(disableValue)) ||
-                                   (TryGetValue(explicitHealthcheck, "test", out var explicitTest) &&
-                                    IsDisabledHealthcheckTest(explicitTest)));
-        return options.Count == 1 && (condition switch
-        {
-            "service_healthy" => hasHealthcheck,
-            "service_started" => healthcheckDisabled,
-            _ => false
-        });
-    }
-
-    private static bool IsTrue(object? value) => value switch
-    {
-        bool boolean => boolean,
-        string text => bool.TryParse(text, out var parsed) && parsed,
-        _ => false
-    };
-
-    private static bool IsDisabledHealthcheckTest(object? value) => value switch
-    {
-        List<object?> tests => string.Equals(tests.FirstOrDefault()?.ToString(), "NONE", StringComparison.Ordinal),
-        _ => false
-    };
 
     /// <summary>
     /// Selects a resource diagnostic path from unapplied options, retaining the resource path
@@ -1621,7 +1588,8 @@ public sealed partial class ComposeFileLoader
     private ServiceDefinition ParseService(
         string serviceName,
         Dictionary<object, object?> map,
-        string composePath)
+        string composePath,
+        IReadOnlyList<string> dependencies)
     {
         var image = GetString(map, "image");
         var build = ParseBuildConfig(map);
@@ -1641,7 +1609,6 @@ public sealed partial class ComposeFileLoader
         }
         serviceEnv.AddRange(ReadEnvironment(map));
 
-        var dependsOnRaw = ReadDependsOn(map);
         // Profiles are retained as data; service selection by profile happens in the engine.
         var profiles = GetStringList(map, "profiles");
         var deploy = ParseDeployConfig(map);
@@ -1662,7 +1629,7 @@ public sealed partial class ComposeFileLoader
             Volumes: map.GetValueOrDefault("volumes") is List<object?> entries ? entries.OfType<string>().ToList() : [],
             Restart: GetString(map, "restart"),
             Healthcheck: ReadHealthcheck(map),
-            DependsOn: dependsOnRaw,
+            DependsOn: dependencies,
             Networks: GetStringList(map, "networks"),
             ExtraHosts: GetStringList(map, "extra_hosts"),
             Privileged: GetBool(map, "privileged") ?? false,
@@ -1881,21 +1848,49 @@ public sealed partial class ComposeFileLoader
         return (null, null);
     }
 
-    /// <summary>
-    /// Reads <c>depends_on</c> as a name list or a mapping, retaining dependency names only.
-    /// </summary>
-    private static List<string> ReadDependsOn(Dictionary<object, object?> map)
+    private static (List<string> Names, Dictionary<string, ComposeDependency> Options) ReadDependencies(
+        Dictionary<object, object?> service, string servicePath, ValidationContext context)
     {
-        if (!map.TryGetValue("depends_on", out var value) || value is null)
-            return [];
-
-        if (value is List<object?> list)
-            return list.Select(x => x?.ToString() ?? "").Where(x => x.Length > 0).ToList();
-
-        if (value is Dictionary<object, object?> dict)
-            return dict.Keys.Select(x => x.ToString()!).ToList();
-
-        return [];
+        var path = servicePath + ".depends_on";
+        var names = new List<string>();
+        var options = new Dictionary<string, ComposeDependency>(StringComparer.OrdinalIgnoreCase);
+        switch (service.GetValueOrDefault("depends_on"))
+        {
+            case null:
+                break;
+            case List<object?> list:
+                for (var index = 0; index < list.Count; index++)
+                {
+                    if (list[index] is not string name || string.IsNullOrWhiteSpace(name))
+                        throw Validation(context, $"{path}[{index}]", "expected a dependency service name.");
+                    names.Add(name);
+                }
+                break;
+            case Dictionary<object, object?> map:
+                foreach (var (key, value) in map)
+                {
+                    if (key is not string name || string.IsNullOrWhiteSpace(name))
+                        throw Validation(context, path, "expected a dependency service name.");
+                    var entryPath = AppendPathSegment(path, name);
+                    if (value is not Dictionary<object, object?> fields)
+                        throw Validation(context, entryPath, "expected a dependency options mapping.");
+                    var condition = fields.GetValueOrDefault("condition", "service_started") as string;
+                    if (condition is not ("service_started" or "service_healthy" or "service_completed_successfully"))
+                        throw Validation(context, entryPath + ".condition",
+                            "expected service_started, service_healthy or service_completed_successfully.");
+                    ValidateBoolean(fields, "required", entryPath + ".required", context);
+                    ValidateBoolean(fields, "restart", entryPath + ".restart", context);
+                    var dependency = new ComposeDependency(condition,
+                        GetBool(fields, "required") ?? true, GetBool(fields, "restart") ?? false);
+                    if (!options.TryAdd(name, dependency))
+                        throw Validation(context, entryPath, "duplicate dependency service name.");
+                    names.Add(name);
+                }
+                break;
+            default:
+                throw Validation(context, path, "expected a dependency list or mapping.");
+        }
+        return (names, options);
     }
 
     /// <summary>

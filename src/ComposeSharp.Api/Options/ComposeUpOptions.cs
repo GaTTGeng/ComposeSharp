@@ -37,7 +37,7 @@ public sealed record ComposeUpOptions
     /// <summary>Per-service replica counts; these take precedence over <c>deploy.replicas</c> in the Compose file.</summary>
     public IReadOnlyDictionary<string, int>? Scale { get; init; }
 
-    /// <summary>Restricts the up to these service names (plus their dependencies); null targets every service.</summary>
+    /// <summary>Target services and their dependencies; null selects all active services.</summary>
     public IReadOnlyList<string>? Services { get; init; }
 
     /// <summary>Grace period in seconds when stopping containers during recreation.</summary>
@@ -46,7 +46,7 @@ public sealed record ComposeUpOptions
     /// <summary>Block until the started containers are running (or healthy) before returning.</summary>
     public bool Wait { get; init; }
 
-    /// <summary>Maximum seconds to wait for each dependency to become ready; null waits until readiness, failure, or cancellation.</summary>
+    /// <summary>Time limit in seconds per dependency (1–4,294,967); null waits until readiness, failure, or cancellation.</summary>
     public int? DependencyWaitTimeoutSeconds { get; init; }
 
     /// <summary>Never build images, failing when a required image is missing.</summary>

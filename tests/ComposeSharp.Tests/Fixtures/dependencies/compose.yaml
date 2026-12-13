@@ -1,0 +1,26 @@
+services:
+  app:
+    image: app
+    depends_on:
+      api: {restart: true}
+      cache: {condition: service_healthy, required: false}
+      missing: {required: false}
+  api:
+    image: api
+    depends_on:
+      db: {condition: service_healthy, restart: true}
+      migrate: {condition: service_completed_successfully}
+  migrate:
+    image: migrate
+    depends_on: [db]
+  db:
+    image: db
+    restart: always
+  cache:
+    image: cache
+    profiles: [extra]
+    depends_on:
+      db: {restart: true}
+  unrelated:
+    image: other
+    profiles: [extra]

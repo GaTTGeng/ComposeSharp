@@ -73,7 +73,7 @@ public sealed class ComposeService : IComposeService
     }
 
     /// <summary>
-    /// Creates project networks/volumes, then reconciles each selected service to its desired replica count.
+    /// Creates project networks/volumes, then reconciles services in dependency order after their conditions are met.
     /// </summary>
     /// <remarks>A published range for one target port is rejected before resource creation on Windows daemons.</remarks>
     public async Task UpAsync(ComposeProjectContext context, ComposeUpOptions? options = null, CancellationToken cancellationToken = default)
@@ -83,8 +83,8 @@ public sealed class ComposeService : IComposeService
         using var client = _clientFactory.CreateClient(context.SocketPath);
 
         // Validate and order the full dependency closure before creating any project resources.
-        var targetServices = GetOrderedServices(project, context.Profiles, options?.Services);
-        var servicesByName = project.Services.ToDictionary(service => service.Name, StringComparer.OrdinalIgnoreCase);
+        var targetServices = DependencyOrderPlanner.PlanStartup(project, context.Profiles, options?.Services);
+        var servicesByName = targetServices.ToDictionary(service => service.Name, StringComparer.OrdinalIgnoreCase);
         var dependencyTimeout = GetDependencyWaitTimeout(options?.DependencyWaitTimeoutSeconds);
         await ValidatePublishedPortRangesAsync(client, project, targetServices.Select(service => service.Name), cancellationToken);
         await _networks.EnsureProjectInfrastructureAsync(client, context.ProjectName, project,
@@ -92,7 +92,7 @@ public sealed class ComposeService : IComposeService
 
         foreach (var service in targetServices)
         {
-            await WaitForDependenciesAsync(client, context.ProjectName, service, servicesByName, dependencyTimeout, cancellationToken);
+            await WaitForDependenciesAsync(client, context.ProjectName, service, servicesByName, dependencyTimeout, options?.LogConsumer, cancellationToken);
 
             // Replica precedence: an explicit Scale option wins over deploy.replicas, which wins over 1.
             var replicas = 1;
@@ -116,7 +116,7 @@ public sealed class ComposeService : IComposeService
     }
 
     /// <summary>
-    /// Stops and removes the project's containers (optionally limited to a subset of services).
+    /// Stops and removes the selected containers in reverse dependency order when the project is available.
     /// </summary>
     /// <remarks>
     /// Networks — and volumes when <c>RemoveVolumes</c> is set — are removed only when every defined
@@ -124,9 +124,12 @@ public sealed class ComposeService : IComposeService
     /// </remarks>
     public async Task DownAsync(ComposeProjectContext context, ComposeDownOptions? options = null, CancellationToken cancellationToken = default)
     {
+        if (options?.Services is { Count: 0 }) return;
         // Resolve the service selection first; a missing Compose file falls back to label-only mode.
         var selection = SelectExistingServices(context, options?.Services);
         var targetServiceNames = selection.ServiceNames?.ToHashSet(StringComparer.Ordinal);
+        var shutdownOrder = selection.Project is null ? null :
+            DependencyOrderPlanner.PlanShutdown(selection.Project, selection.ServiceNames!);
         using var client = _clientFactory.CreateClient(context.SocketPath);
         // Default stop grace is 10 seconds before the container is killed.
         var timeout = options?.TimeoutSeconds.HasValue == true
@@ -136,6 +139,12 @@ public sealed class ComposeService : IComposeService
         // Limit the teardown to the selected services via the service label.
         var containers = await _containers.ListProjectContainersAsync(client, context.ProjectName, true, cancellationToken);
         containers = FilterContainersByService(containers, targetServiceNames);
+        if (shutdownOrder is not null)
+        {
+            var rank = shutdownOrder.Select((name, index) => (name, index))
+                .ToDictionary(item => item.name, item => item.index, StringComparer.Ordinal);
+            containers = containers.OrderBy(container => rank[container.Labels[ComposeConstants.ServiceLabel]]).ToList();
+        }
 
         // Stop then force-remove each container; a missing/already-stopped container is not an error.
         foreach (var container in containers)
@@ -165,15 +174,15 @@ public sealed class ComposeService : IComposeService
         var project = LoadProjectInternal(context);
         using var client = _clientFactory.CreateClient(context.SocketPath);
         // Validate and order the full dependency closure before creating any project resources.
-        var targetServices = GetOrderedServices(project, context.Profiles, options?.Services);
-        var servicesByName = project.Services.ToDictionary(service => service.Name, StringComparer.OrdinalIgnoreCase);
+        var targetServices = DependencyOrderPlanner.PlanStartup(project, context.Profiles, options?.Services);
+        var servicesByName = targetServices.ToDictionary(service => service.Name, StringComparer.OrdinalIgnoreCase);
         var dependencyTimeout = GetDependencyWaitTimeout(options?.DependencyWaitTimeoutSeconds);
         await ValidatePublishedPortRangesAsync(client, project, targetServices.Select(service => service.Name), cancellationToken);
         await _networks.EnsureProjectInfrastructureAsync(client, context.ProjectName, project,
             targetServices, cancellationToken);
         foreach (var service in targetServices)
         {
-            await WaitForDependenciesAsync(client, context.ProjectName, service, servicesByName, dependencyTimeout, cancellationToken);
+            await WaitForDependenciesAsync(client, context.ProjectName, service, servicesByName, dependencyTimeout, null, cancellationToken);
 
             // Replica count comes from an explicit Scale option, else default to 1.
             var replicas = 1;
@@ -218,12 +227,12 @@ public sealed class ComposeService : IComposeService
             return;
         }
 
-        var targetServices = GetOrderedServices(project, context.Profiles, options?.Services);
-        var servicesByName = project.Services.ToDictionary(service => service.Name, StringComparer.OrdinalIgnoreCase);
+        var targetServices = DependencyOrderPlanner.PlanStartup(project, context.Profiles, options?.Services);
+        var servicesByName = targetServices.ToDictionary(service => service.Name, StringComparer.OrdinalIgnoreCase);
         var dependencyTimeout = GetDependencyWaitTimeout(options?.DependencyWaitTimeoutSeconds);
         foreach (var service in targetServices)
         {
-            await WaitForDependenciesAsync(client, context.ProjectName, service, servicesByName, dependencyTimeout, cancellationToken);
+            await WaitForDependenciesAsync(client, context.ProjectName, service, servicesByName, dependencyTimeout, options?.Attach, cancellationToken);
             await _containers.StartContainersAsync(client, context.ProjectName, [service.Name], cancellationToken);
         }
     }
@@ -237,13 +246,24 @@ public sealed class ComposeService : IComposeService
         await _containers.StopContainersAsync(client, context.ProjectName, services, options?.TimeoutSeconds, cancellationToken);
     }
 
-    /// <summary>Restarts existing containers of the selected services.</summary>
+    /// <summary>Restarts selected services, then their running dependents that opt in to restart propagation.</summary>
     public async Task RestartAsync(ComposeProjectContext context, ComposeRestartOptions? options = null, CancellationToken cancellationToken = default)
     {
-        // Filter by selected services; restart reuses the same stop-grace timeout default as StopAsync.
-        var services = SelectExistingServices(context, options?.Services).ServiceNames;
+        if (options?.Services is { Count: 0 }) return;
+        var selection = SelectExistingServices(context, options?.Services);
         using var client = _clientFactory.CreateClient(context.SocketPath);
-        await _containers.RestartContainersAsync(client, context.ProjectName, services, options?.TimeoutSeconds, cancellationToken);
+        if (selection.Project is null)
+        {
+            await _containers.RestartContainersAsync(
+                client, context.ProjectName, selection.ServiceNames, options?.TimeoutSeconds, cancellationToken);
+            return;
+        }
+
+        await DependencyOrderPlanner.RestartAsync(
+            selection.Project, context.Profiles, selection.ServiceNames!, options?.NoDeps == true,
+            name => _containers.RestartContainersAsync(
+                client, context.ProjectName, [name], options?.TimeoutSeconds, cancellationToken,
+                includeStopped: selection.ServiceNames!.Contains(name)), cancellationToken);
     }
 
     /// <summary>Pulls the images of the selected services.</summary>
@@ -1119,7 +1139,7 @@ public sealed class ComposeService : IComposeService
         var selected = ProfileServiceSelector.Select(project, context.Profiles, explicitServices);
         return new ExistingServiceSelection(
             selected.Select(service => service.Name).ToList(),
-            explicitServices is not { Count: > 0 } && selected.Count == project.Services.Count);
+            explicitServices is not { Count: > 0 } && selected.Count == project.Services.Count, project);
     }
 
     // Matching goes through the service label, never container names, so foreign containers are excluded.
@@ -1143,31 +1163,15 @@ public sealed class ComposeService : IComposeService
     // An empty list is a verified profile selection that must remain a no-op.
     private sealed record ExistingServiceSelection(
         IReadOnlyList<string>? ServiceNames,
-        bool IncludesAllDefinedServices);
-
-    private static IReadOnlyList<ServiceDefinition> GetOrderedServices(
-        ComposeProject project,
-        IReadOnlyList<string>? profiles,
-        IReadOnlyList<string>? services)
-    {
-        if (services is { Count: 0 })
-            return [];
-
-        // Keep explicit names intact so typos fail validation instead of silently becoming no-ops.
-        if (services is { Count: > 0 })
-            return DependencyOrderPlanner.Plan(project.Services, services);
-
-        // Profile-filter first, then include the selected services' dependency closure.
-        var selected = ProfileServiceSelector.Select(project, profiles, services);
-        return DependencyOrderPlanner.Plan(project.Services, selected.Select(service => service.Name).ToList());
-    }
+        bool IncludesAllDefinedServices,
+        ComposeProject? Project = null);
 
     private static TimeSpan? GetDependencyWaitTimeout(int? timeoutSeconds)
     {
         if (timeoutSeconds is null)
             return null;
-        if (timeoutSeconds <= 0)
-            throw new ArgumentOutOfRangeException(nameof(timeoutSeconds), "Dependency wait timeout must be greater than zero.");
+        if (timeoutSeconds <= 0 || timeoutSeconds > (uint.MaxValue - 1) / 1000)
+            throw new ArgumentOutOfRangeException(nameof(timeoutSeconds), "Dependency wait timeout must be between 1 and 4294967 seconds.");
         return TimeSpan.FromSeconds(timeoutSeconds.Value);
     }
 
@@ -1177,13 +1181,30 @@ public sealed class ComposeService : IComposeService
         ServiceDefinition service,
         IReadOnlyDictionary<string, ServiceDefinition> servicesByName,
         TimeSpan? timeout,
+        ILogConsumer? consumer,
         CancellationToken cancellationToken)
     {
-        foreach (var dependencyName in service.DependsOn)
+        foreach (var name in service.DependsOn)
         {
-            var dependency = servicesByName[dependencyName];
-            await _containers.WaitForDependencyReadinessAsync(
-                client, projectName, service.Name, dependency, timeout, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            var options = service.DependencyOptions.GetValueOrDefault(name);
+            if (!servicesByName.TryGetValue(name, out var dependency))
+            {
+                // The planner has already rejected required missing services.
+                Warn($"Service '{service.Name}' skipped optional dependency '{name}' (missing or inactive).");
+                continue;
+            }
+
+            await DependencyReadiness.WaitAsync(service.Name, dependency.Name, options,
+                token => _containers.ListServiceContainersAsync(client, projectName, dependency.Name, true, token),
+                (id, token) => client.Containers.InspectContainerAsync(id, token),
+                timeout, Warn, cancellationToken);
+        }
+
+        void Warn(string message)
+        {
+            if (consumer is not null) consumer.OnStatus(service.Name, message);
+            else System.Diagnostics.Trace.TraceWarning(message);
         }
     }
 

@@ -50,18 +50,88 @@ internal static class DependencyOrderPlanner
             foreach (var dependency in service.DependsOn)
             {
                 if (!byName.ContainsKey(dependency))
-                    throw new InvalidOperationException($"Service '{service.Name}' depends on missing service '{dependency}'.");
+                {
+                    if (service.DependencyOptions.GetValueOrDefault(dependency)?.Required == false)
+                        continue;
+                    throw new InvalidOperationException($"Service '{service.Name}' depends on missing service '{dependency}' (undefined or inactive profile).");
+                }
                 if (selected.Add(dependency)) pending.Push(dependency);
             }
         }
 
-        var remaining = services.Where(service => selected.Contains(service.Name)).ToList();
+        return OrderSelected(services.Where(service => selected.Contains(service.Name)).ToList());
+    }
+
+    // Explicit targets enable their profiles for their dependency closure, not for
+    // every unrelated service in the same profile.
+    public static IReadOnlyList<ServiceDefinition> PlanStartup(
+        ComposeProject project, IReadOnlyList<string>? profiles, IReadOnlyList<string>? requested)
+        => Plan(Eligible(project, profiles, requested), requested);
+
+    private static IReadOnlyList<ServiceDefinition> Eligible(
+        ComposeProject project, IReadOnlyList<string>? profiles, IReadOnlyList<string>? requested)
+    {
+        if (requested is not { Count: > 0 })
+            return ProfileServiceSelector.Select(project, profiles);
+
+        var targets = requested.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var enabled = (profiles ?? []).Concat(project.Services
+            .Where(service => targets.Contains(service.Name))
+            .SelectMany(service => service.Profiles)).ToList();
+        return ProfileServiceSelector.Select(project, enabled);
+    }
+
+    // A partial down must neither expand its selection nor require missing services.
+    public static IReadOnlyList<string> PlanShutdown(
+        ComposeProject project, IReadOnlyList<string> selected)
+    {
+        var names = selected.ToHashSet(StringComparer.Ordinal);
+        var order = OrderSelected(project.Services.Where(service => names.Contains(service.Name)).ToList());
+        return order.Reverse().Select(service => service.Name).ToList();
+    }
+
+    public static async Task RestartAsync(
+        ComposeProject project, IReadOnlyList<string>? profiles, IReadOnlyList<string> requested,
+        bool noDeps, Func<string, Task<bool>> restart, CancellationToken ct)
+    {
+        var roots = requested.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var active = ProfileServiceSelector.Select(project, profiles)
+            .Select(service => service.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var eligible = project.Services.Where(service => active.Contains(service.Name) || roots.Contains(service.Name)).ToList();
+        var selected = new HashSet<string>(roots, StringComparer.OrdinalIgnoreCase);
+        if (!noDeps)
+        {
+            // Expand towards dependents only over explicit restart edges.
+            var pending = new Queue<string>(roots);
+            while (pending.TryDequeue(out var name))
+                foreach (var service in eligible)
+                    if (service.DependencyOptions.GetValueOrDefault(name)?.Restart == true && selected.Add(service.Name))
+                        pending.Enqueue(service.Name);
+        }
+
+        var restarted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var service in OrderSelected(eligible.Where(item => selected.Contains(item.Name)).ToList()))
+        {
+            ct.ThrowIfCancellationRequested();
+            // Do not cascade when the dependency has no regular containers.
+            if (!roots.Contains(service.Name) &&
+                !service.DependencyOptions.Any(pair => pair.Value.Restart && restarted.Contains(pair.Key)))
+                continue;
+            if (await restart(service.Name))
+                restarted.Add(service.Name);
+        }
+    }
+
+    private static IReadOnlyList<ServiceDefinition> OrderSelected(IReadOnlyList<ServiceDefinition> selected)
+    {
+        var byName = selected.ToDictionary(service => service.Name, StringComparer.OrdinalIgnoreCase);
+        var remaining = selected.ToList();
         var orderedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var result = new List<ServiceDefinition>(remaining.Count);
         while (remaining.Count > 0)
         {
             // Scanning source order on each pass keeps independent peers in document order.
-            var ready = remaining.Where(service => service.DependsOn.All(orderedNames.Contains)).ToList();
+            var ready = remaining.Where(service => service.DependsOn.All(name => !byName.ContainsKey(name) || orderedNames.Contains(name))).ToList();
             if (ready.Count == 0)
             {
                 var cycle = FindCycle(remaining, byName);

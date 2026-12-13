@@ -9,13 +9,15 @@ This project follows [Semantic Versioning](https://semver.org/).
 ### Added
 
 - `LoadProject` and `GenerateAsync` expose value-free diagnostics for unknown, unsupported, and partially applied Compose fields; strict validation rejects them before Docker Engine operations.
-- `UpAsync`, `CreateAsync`, and `StartAsync` include transitive service dependencies, reject cycles and missing services, and wait for effective Docker health checks or running state before starting dependents; an optional per-dependency timeout bounds readiness waits.
+- `UpAsync`, `CreateAsync`, and `StartAsync` honor long-form `depends_on` conditions for running, healthy and successfully completed replicas, with optional dependencies and per-dependency timeouts. Missing or inactive required dependencies and cycles fail before resource creation. Short syntax retains its effective health-check behavior.
+- `GenerateAsync` preserves long-form dependency conditions and flags. Invalid conditions fail validation before Docker access.
 - `GenerateAsync` returns a normalized YAML snapshot of selected loaded services alongside the project summary, with service selection and an output project-name override.
 - `TopAsync` returns real process listings for running project service containers through the Docker Engine process-list API.
 - `ComposeEventsOptions.OnSubscribed` signals when the Docker event subscription has been issued so callers can avoid racing lifecycle operations against the stream.
 
 ### Changed
 
+- `DownAsync` reverses the selected dependency order. `RestartAsync` propagates explicit restarts to running dependents with `restart: true` unless `NoDeps` is set. Empty service selections no longer target every service in either operation.
 - Service mounts now distinguish binds, named and anonymous volumes, and tmpfs. Bind sources resolve from the first file and must already exist. Project volumes apply driver, options and labels; unsupported mount settings and external volumes fail at load time instead of silently changing meaning.
 
 - Port declarations support long syntax, ranges and multiple host bindings.
@@ -46,9 +48,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Validation diagnoses Windows drive-letter volume sources and treats scalar `healthcheck.test: NONE` as an enabled shell check when evaluating dependency conditions.
 - Scalar health checks are normalized before Docker creation, diagnostics identify unapplied build options and network attachments, and strict validation covers direct Engine operations.
 - Validation diagnoses multiple build platforms and duplicate container-port mappings, preserves escaped resource-name provenance, and recognizes the service platform as a build fallback.
-- Validation diagnoses long-form service volumes and unretained build options, honors dependency conditions that match readiness behavior, ignores default zero resource values, and attributes merged-map diagnostics to overlay values.
+- Validation diagnoses long-form service volumes and unretained build options, ignores default zero resource values, and attributes merged-map diagnostics to overlay values.
 - Validation ignores build extension metadata and false boolean defaults, and diagnoses unsupported long-form `env_file` entries.
-- Validation ignores nested extension metadata and diagnoses `service_started` when an image may provide an inherited health check.
+- Validation ignores nested extension metadata.
 - Service-level `on-failure:N` restart policies preserve the Docker retry limit and reject malformed suffixes with contextual validation errors.
 
 - `WaitAsync` collects container exit codes without concurrent dictionary writes and chooses its aggregate code deterministically by ordinal container ID.

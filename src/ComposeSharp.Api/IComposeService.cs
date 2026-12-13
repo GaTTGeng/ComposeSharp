@@ -24,30 +24,38 @@ public interface IComposeService
 
     /// <summary>Creates (or reconciles) and starts the project's services, including networks and volumes.</summary>
     /// <remarks>
-    /// Services selected for this operation include their transitive <c>depends_on</c> dependencies and
-    /// start in stable dependency order. A dependency with an effective Docker health check, including one
-    /// inherited from its image, must become healthy; other dependencies must be running. Cycles and missing
-    /// dependency services fail with diagnostics. Readiness waits end when ready, on failure or cancellation,
-    /// or at the optional per-dependency timeout in the operation options.
+    /// Starts the selected dependency closure in stable order. Short syntax waits for running replicas
+    /// or healthy replicas when an effective Docker health check exists, including one from the image.
+    /// Long syntax requires all regular replicas to be running (<c>service_started</c>, the default),
+    /// healthy (<c>service_healthy</c>) or exited with code zero (<c>service_completed_successfully</c>).
+    /// Cycles and missing or inactive required dependencies fail before resource creation.
+    /// Optional dependency unavailability or timeout produces a warning instead of blocking startup.
+    /// Cancellation and unexpected Docker errors still propagate.
     /// Explicit <c>Scale</c> counts take precedence over <c>deploy.replicas</c>.
     /// A published range for one target port is rejected before resource creation on Windows daemons.
     /// </remarks>
     Task UpAsync(ComposeProjectContext context, ComposeUpOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Stops and removes the project's containers, and its networks when the whole project is taken down.</summary>
+    /// <remarks>With a Compose file, teardown reverses dependency order without expanding the selection. An empty service list selects nothing.</remarks>
     Task DownAsync(ComposeProjectContext context, ComposeDownOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Creates containers (and required infrastructure) for the project's services in dependency order.</summary>
-    /// <remarks>A published range for one target port is rejected before resource creation on Windows daemons.</remarks>
+    /// <remarks>Creates and starts services using the dependency conditions of <see cref="UpAsync"/>.
+    /// A published range for one target port is rejected before resource creation on Windows daemons.</remarks>
     Task CreateAsync(ComposeProjectContext context, ComposeCreateOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Starts already-created containers of the project's services in dependency order.</summary>
+    /// <remarks>With a Compose file, applies the same dependency conditions as <see cref="UpAsync"/>.</remarks>
     Task StartAsync(ComposeProjectContext context, ComposeStartOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Stops running containers of the project's services.</summary>
     Task StopAsync(ComposeProjectContext context, ComposeStopOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Restarts containers of the project's services.</summary>
+    /// <remarks>With a Compose file, a successful explicit restart propagates to running dependents
+    /// with a <c>restart: true</c> dependency unless <see cref="ComposeRestartOptions.NoDeps"/> is set.
+    /// Does not wait for readiness or respond to Docker runtime restarts.</remarks>
     Task RestartAsync(ComposeProjectContext context, ComposeRestartOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Pulls the images referenced by the project's services.</summary>
