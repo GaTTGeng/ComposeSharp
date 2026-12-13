@@ -45,6 +45,8 @@ Loader 会寻找 `docker-compose.yml`、`compose.yml`、`compose.yaml` 或 `dock
 
 ### 服务挂载
 
+合并多个文件时，服务的 `volumes` 按容器内的目标路径匹配。同一目标以最后一条受支持的挂载声明完整替换前一条，保留首次出现的位置。基础文件内部或后续文件首次引入的列表也遵循此规则。单文件加载仍拒绝重复的挂载目标。
+
 通过 `ServiceDefinition.Mounts` 读取 `volumes` 的长短格式条目；`ServiceDefinition.Volumes` 仅保留原始短格式字符串。绑定挂载的源路径必须在 Docker 守护进程所在主机上存在。即使挂载来自后置文件，相对路径也以首个 Compose 文件所在目录为基准。Windows 盘符会保留。示例：
 
 ```yaml

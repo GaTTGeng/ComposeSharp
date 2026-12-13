@@ -41,8 +41,10 @@ public sealed partial class ComposeFileLoader
     /// not the full Compose Specification: mappings merge recursively and same-named services are
     /// merged field by field rather than wholesale-replaced, but <c>command</c>, <c>entrypoint</c>,
     /// and <c>healthcheck.test</c> replace rather than merge. With multiple files the last
-    /// matching port declaration replaces the whole entry at its first position, including
-    /// duplicates in the base file. The <c>!reset</c> and <c>!override</c> tags are rejected.
+    /// matching port or service volume declaration replaces the whole entry at its first
+    /// position, including duplicates in the base file. Volumes match by container target.
+    /// Single-file loading still rejects duplicate mount targets. The <c>!reset</c> and
+    /// <c>!override</c> tags are rejected.
     /// Paths and validation errors are reported against the file that
     /// contributed the offending value.
     /// </remarks>
@@ -87,7 +89,7 @@ public sealed partial class ComposeFileLoader
             var composePath = ResolveComposePath(workingDirectory, file);
             // Each file is interpolated against the .env beside it before merging, so overlays
             // never see the base file's variables and vice versa.
-            var document = LoadDocument(composePath, environmentOverrides, normalizePortsForMerge: true);
+            var document = LoadDocument(composePath, environmentOverrides, mergeBasePath: primaryComposePath ?? composePath);
             if (mergedRoot is null)
             {
                 mergedRoot = document.Root;
@@ -114,7 +116,7 @@ public sealed partial class ComposeFileLoader
     private static LoadedDocument LoadDocument(
         string composePath,
         IReadOnlyDictionary<string, string>? environmentOverrides = null,
-        bool normalizePortsForMerge = false)
+        string? mergeBasePath = null)
     {
         // Stage: .env load -> variable interpolation -> merge-tag rejection -> YAML map + provenance.
         // The project .env (adjacent to the compose file) is an interpolation source only;
@@ -140,8 +142,8 @@ public sealed partial class ComposeFileLoader
             var root = deserializer.Deserialize<Dictionary<object, object?>>(expanded)
                        ?? throw new ComposeValidationException(composePath, "$", "the document is empty.");
 
-            if (normalizePortsForMerge)
-                NormalizePortsForMerge(root);
+            if (mergeBasePath is not null)
+                NormalizeServiceListsForMerge(root, mergeBasePath);
             // Provenance is built from the deserialized tree, so every member and list index gets a path.
             return new LoadedDocument(root, BuildProvenance(root, composePath));
         }
@@ -158,17 +160,21 @@ public sealed partial class ComposeFileLoader
         }
     }
 
-    private static void NormalizePortsForMerge(Dictionary<object, object?> root)
+    private static void NormalizeServiceListsForMerge(Dictionary<object, object?> root, string mergeBasePath)
     {
         if (!TryGetValue(root, "services", out var servicesValue) || servicesValue is not Dictionary<object, object?> services)
             return;
         foreach (var serviceValue in services.Values)
         {
-            if (serviceValue is not Dictionary<object, object?> service ||
-                !TryGetValue(service, "ports", out var portsValue) || portsValue is not List<object?> ports)
+            if (serviceValue is not Dictionary<object, object?> service)
                 continue;
             // The base and newly introduced lists never pass through MergeList.
             // Normalize them before recording provenance, including overlaps exposed by ranges.
+            if (service.TryGetValue("volumes", out var mounts) && mounts is List<object?> { Count: > 1 } entries)
+                service["volumes"] = NormalizeVolumeTargets(entries, mergeBasePath);
+
+            if (!TryGetValue(service, "ports", out var portsValue) || portsValue is not List<object?> ports)
+                continue;
             var expanded = new List<object?>();
             var positions = new Dictionary<string, int>(StringComparer.Ordinal);
 

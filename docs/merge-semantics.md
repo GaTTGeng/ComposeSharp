@@ -21,6 +21,19 @@ Top-level `volumes`, `networks`, `secrets`, and `configs` are mappings, so resou
 
 Compose merge tags such as `!reset` and `!override` are not supported. The loader rejects a file containing a YAML tag with an error that names that source file instead of silently applying a different interpretation. `extends`, `include`, and other Compose constructs retain their existing loader support status; this document only defines multi-file overlays.
 
+## Volume list examples
+
+For two or more files, supported service `volumes` entries use the [Compose target key](https://github.com/compose-spec/compose-spec/blob/6b3a2a93e77c30ded1aa8264307e74d1208a6eae/13-merge.md#unique-resources) within each document and across documents. The last mount for a target occupies its first position. The loader records provenance after normalizing each list, so errors refer to the contributing file and the merged index. Neither `Load` nor `LoadMerged` with just one file accepts duplicate mount targets. Overlap with the separate service `tmpfs` shorthand is still an error.
+
+The [volume merge tests](../tests/ComposeSharp.Tests/VolumeMergeTests.cs) compare the modeled fields against Docker Compose v5.8.1. Run from the [volume fixture directory](../tests/ComposeSharp.Tests/Fixtures/volume-merge) without starting containers:
+
+```sh
+docker compose -p example -f base.yaml -f overlays/dev.yaml config --format json
+docker compose -p example -f base.yaml -f overlays/dev.yaml -f last.yaml config --format json
+```
+
+In the first result, `app` mounts `current` at `/data` with `nocopy`, followed by `/logs` and `/anonymous`. The new `worker` list has a 4096-byte tmpfs at `/cache` followed by a read-only volume at `/logs`. The last file replaces `/data` with a read-only mount of `logs` without inheriting `nocopy`, and appends `/extra` to `worker`. Top-level volume definitions are not pruned when a service mount is replaced.
+
 ## Port list examples
 
 With two or more files the loader applies the [Compose port uniqueness key](https://github.com/compose-spec/compose-spec/blob/6b3a2a93e77c30ded1aa8264307e74d1208a6eae/13-merge.md#unique-resources) before recording each document's provenance. A later declaration can therefore change a binding's descriptive `name` without leaving the old binding in the model. A different protocol or host address is a distinct key; normal conflict validation still applies. This subset does not merge individual port attributes. `Load` and `LoadMerged` with only one file still retain declarations as written, expanding ranges.
