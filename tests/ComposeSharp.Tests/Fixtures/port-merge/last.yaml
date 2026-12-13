@@ -1,0 +1,7 @@
+services:
+  app:
+    ports:
+      - { target: 80, published: "8080", name: revised }
+  worker:
+    ports:
+      - "9002:92"

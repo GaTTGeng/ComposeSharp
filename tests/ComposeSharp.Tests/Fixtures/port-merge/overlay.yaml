@@ -1,0 +1,9 @@
+services:
+  app:
+    ports:
+      - "8080:80/udp"
+  worker:
+    ports:
+      - "127.0.0.1:9000:90"
+      - "9001:91"
+      - { target: 90, published: "9000", host_ip: "127.0.0.1", name: dashboard }

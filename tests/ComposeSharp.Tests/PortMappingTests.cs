@@ -2,6 +2,7 @@ using ComposeSharp.Engine.Internal;
 using ComposeSharp.Engine;
 using ComposeSharp.Api;
 using ComposeSharp.Loader;
+using ComposeSharp.Loader.Models;
 
 namespace ComposeSharp.Tests;
 
@@ -89,6 +90,91 @@ public sealed class PortMappingTests : IDisposable
         var ports = Assert.Single(new ComposeFileLoader().Load(_directory, "compose.yaml").Services).Ports;
         var binding = Assert.Single(ContainerLifecycle.BuildPortBindings(ports)!["80/tcp"]);
         Assert.Equal(string.Empty, binding.HostPort);
+    }
+
+    private static string MergeFixture => Path.Combine(AppContext.BaseDirectory, "Fixtures", "port-merge");
+
+    // Projected from Docker Compose v5.8.1 config --format json (see docs/merge-semantics.md).
+    [Fact]
+    public void PortMerge_CollapsesBaseDuplicatesAtFirstPositionAndKeepsDistinctBindings()
+    {
+        var project = new ComposeFileLoader().LoadMerged(MergeFixture, ["base.yaml", "overlay.yaml"]);
+        var ports = project.Services.Single(service => service.Name == "app").Ports;
+        Assert.Equal([
+            new ComposePort("8080", "80/tcp") { Name = "final" },
+            new ComposePort("8081", "81/tcp") { HostIp = "127.0.0.1" },
+            new ComposePort("8080", "80/udp", "udp")
+        ], ports);
+    }
+
+    [Fact]
+    public void PortMerge_CollapsesFirstOverlayDeclarationAndKeepsPositionsAcrossLaterFiles()
+    {
+        var project = new ComposeFileLoader().LoadMerged(MergeFixture, ["base.yaml", "overlay.yaml", "last.yaml"]);
+        var worker = project.Services.Single(service => service.Name == "worker").Ports;
+        Assert.Equal([
+            new ComposePort("9000", "90/tcp") { HostIp = "127.0.0.1", Name = "dashboard" },
+            new ComposePort("9001", "91/tcp"),
+            new ComposePort("9002", "92/tcp")
+        ], worker);
+        var app = project.Services.Single(service => service.Name == "app").Ports;
+        Assert.Equal(["revised", null, null], app.Select(port => port.Name));
+    }
+
+    [Fact]
+    public void PortMerge_SingleFileStillRetainsDeclarations()
+    {
+        var loader = new ComposeFileLoader();
+        var direct = loader.Load(MergeFixture, "base.yaml").Services.Single(service => service.Name == "app").Ports;
+        var single = loader.LoadMerged(MergeFixture, ["base.yaml"]).Services.Single(service => service.Name == "app").Ports;
+        Assert.Equal(["initial", null, "final"], direct.Select(port => port.Name));
+        Assert.Equal(direct, single);
+    }
+
+    [Fact]
+    public void PortMerge_CollapsesOverlapAfterRangeExpansionWithoutMovingTheProjectRoot()
+    {
+        var nested = Directory.CreateDirectory(Path.Combine(_directory, "nested"));
+        File.WriteAllText(Path.Combine(_directory, "range.yaml"), """
+            services:
+              app:
+                image: example
+                ports:
+                  - "8080-8081:80-81"
+                  - { target: 80, published: "8080", name: web }
+            """);
+        File.WriteAllText(Path.Combine(nested.FullName, "more.yaml"), "services:\n  app:\n    ports:\n      - \"9090:90\"\n");
+        var project = new ComposeFileLoader().LoadMerged(_directory, ["range.yaml", "nested/more.yaml"]);
+        Assert.Equal(_directory, project.WorkingDirectory);
+        Assert.Equal([
+            new ComposePort("8080", "80/tcp") { Name = "web" },
+            new ComposePort("8081", "81/tcp"),
+            new ComposePort("9090", "90/tcp")
+        ], Assert.Single(project.Services).Ports);
+    }
+
+    [Fact]
+    public void PortMerge_InvalidOverlayUsesContributingFileAndMergedIndex()
+    {
+        var overlay = Path.Combine(_directory, "bad.yaml");
+        File.WriteAllText(overlay, "services:\n  app:\n    ports: [{target: 80, published: '8080', mode: host}]\n");
+        var error = Assert.Throws<ComposeValidationException>(() =>
+            new ComposeFileLoader().LoadMerged(MergeFixture, ["base.yaml", overlay]));
+        Assert.Equal(overlay, error.SourceFile);
+        Assert.Equal("services.app.ports[2].mode", error.PropertyPath);
+    }
+
+    [Theory]
+    [InlineData("!reset")]
+    [InlineData("!override")]
+    public void PortMerge_UnsupportedTagsStillReportOverlay(string tag)
+    {
+        var overlay = Path.Combine(_directory, "tag.yaml");
+        File.WriteAllText(overlay, $"services:\n  app:\n    ports: {tag} []\n");
+        var error = Assert.Throws<NotSupportedException>(() =>
+            new ComposeFileLoader().LoadMerged(MergeFixture, ["base.yaml", overlay]));
+        Assert.Contains(overlay, error.Message);
+        Assert.Contains(tag, error.Message);
     }
 
     [Fact]

@@ -40,9 +40,10 @@ public sealed partial class ComposeFileLoader
     /// The merge is an incremental subset of Compose merge semantics (see docs/merge-semantics.md),
     /// not the full Compose Specification: mappings merge recursively and same-named services are
     /// merged field by field rather than wholesale-replaced, but <c>command</c>, <c>entrypoint</c>,
-    /// and <c>healthcheck.test</c> replace rather than merge; matching port declarations replace
-    /// as whole entries, and <c>!reset</c>/<c>!override</c>
-    /// tags are rejected. Paths and validation errors are reported against the file that
+    /// and <c>healthcheck.test</c> replace rather than merge. With multiple files the last
+    /// matching port declaration replaces the whole entry at its first position, including
+    /// duplicates in the base file. The <c>!reset</c> and <c>!override</c> tags are rejected.
+    /// Paths and validation errors are reported against the file that
     /// contributed the offending value.
     /// </remarks>
     public ComposeProject LoadMerged(string workingDirectory, IReadOnlyList<string> composeFiles)
@@ -86,7 +87,7 @@ public sealed partial class ComposeFileLoader
             var composePath = ResolveComposePath(workingDirectory, file);
             // Each file is interpolated against the .env beside it before merging, so overlays
             // never see the base file's variables and vice versa.
-            var document = LoadDocument(composePath, environmentOverrides, expandPortRanges: true);
+            var document = LoadDocument(composePath, environmentOverrides, normalizePortsForMerge: true);
             if (mergedRoot is null)
             {
                 mergedRoot = document.Root;
@@ -113,7 +114,7 @@ public sealed partial class ComposeFileLoader
     private static LoadedDocument LoadDocument(
         string composePath,
         IReadOnlyDictionary<string, string>? environmentOverrides = null,
-        bool expandPortRanges = false)
+        bool normalizePortsForMerge = false)
     {
         // Stage: .env load -> variable interpolation -> merge-tag rejection -> YAML map + provenance.
         // The project .env (adjacent to the compose file) is an interpolation source only;
@@ -139,8 +140,8 @@ public sealed partial class ComposeFileLoader
             var root = deserializer.Deserialize<Dictionary<object, object?>>(expanded)
                        ?? throw new ComposeValidationException(composePath, "$", "the document is empty.");
 
-            if (expandPortRanges)
-                ExpandPortRangesForMerge(root);
+            if (normalizePortsForMerge)
+                NormalizePortsForMerge(root);
             // Provenance is built from the deserialized tree, so every member and list index gets a path.
             return new LoadedDocument(root, BuildProvenance(root, composePath));
         }
@@ -157,7 +158,7 @@ public sealed partial class ComposeFileLoader
         }
     }
 
-    private static void ExpandPortRangesForMerge(Dictionary<object, object?> root)
+    private static void NormalizePortsForMerge(Dictionary<object, object?> root)
     {
         if (!TryGetValue(root, "services", out var servicesValue) || servicesValue is not Dictionary<object, object?> services)
             return;
@@ -166,15 +167,31 @@ public sealed partial class ComposeFileLoader
             if (serviceValue is not Dictionary<object, object?> service ||
                 !TryGetValue(service, "ports", out var portsValue) || portsValue is not List<object?> ports)
                 continue;
+            // The base and newly introduced lists never pass through MergeList.
+            // Normalize them before recording provenance, including overlaps exposed by ranges.
             var expanded = new List<object?>();
+            var positions = new Dictionary<string, int>(StringComparer.Ordinal);
+
+            void AddPort(ComposePort port, object? entry)
+            {
+                var key = PortMergeKey([port]);
+                if (positions.TryGetValue(key, out var index))
+                    expanded[index] = entry;
+                else
+                {
+                    positions.Add(key, expanded.Count);
+                    expanded.Add(entry);
+                }
+            }
+
             foreach (var item in ports)
             {
                 try
                 {
                     var parsed = ComposePortParser.Parse(item);
-                    if (parsed.Count <= 1)
+                    if (parsed.Count == 1)
                     {
-                        expanded.Add(item);
+                        AddPort(parsed[0], item);
                         continue;
                     }
                     foreach (var port in parsed)
@@ -187,11 +204,12 @@ public sealed partial class ComposeFileLoader
                         if (port.HostPort is not null) entry["published"] = port.HostPort;
                         if (port.HostIp is not null) entry["host_ip"] = port.HostIp;
                         if (port.Name is not null) entry["name"] = port.Name;
-                        expanded.Add(entry);
+                        AddPort(port, entry);
                     }
                 }
                 catch (PortParseException)
                 {
+                    // An invalid declaration cannot replace or disappear behind a valid one.
                     expanded.Add(item);
                 }
             }
@@ -1435,6 +1453,11 @@ public sealed partial class ComposeFileLoader
         return merged;
     }
 
+    // ContainerPort includes the protocol; descriptive names do not affect identity.
+    private static string PortMergeKey(IEnumerable<ComposePort> ports) =>
+        JsonSerializer.Serialize(ports.Select(port =>
+            new[] { port.HostIp, port.HostPort, port.ContainerPort }).ToArray());
+
     /// <summary>
     /// Computes the identity key used to match list entries across files:
     /// dictionary-style entries key on the name before the separator,
@@ -1449,9 +1472,7 @@ public sealed partial class ComposeFileLoader
         {
             try
             {
-                var ports = ComposePortParser.Parse(item);
-                return JsonSerializer.Serialize(ports.Select(port =>
-                    new[] { port.HostIp, port.HostPort, port.ContainerPort }).ToArray());
+                return PortMergeKey(ComposePortParser.Parse(item));
             }
             catch (PortParseException)
             {
