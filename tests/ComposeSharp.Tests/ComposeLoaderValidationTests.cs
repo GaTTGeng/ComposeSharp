@@ -546,15 +546,14 @@ public sealed class ComposeLoaderValidationTests
     }
 
     [Fact]
-    public void Load_LongFormServiceVolumeIsDiagnosed()
+    public void Load_LongFormServiceVolumeLeavesNetworkDiagnosticIntact()
     {
         using var files = new ComposeFiles(
             "services:\n  api:\n    image: app\n    volumes:\n      - type: bind\n        source: ./data\n        target: /data\n    networks:\n      first: {}\n      second: {}\n");
 
         var diagnostics = ((ComposeProject)files.Load()).Diagnostics;
 
-        Assert.Contains(diagnostics, diagnostic => diagnostic is
-            { PropertyPath: "services.api.volumes[0]", Code: "partially-supported-field" });
+        Assert.DoesNotContain(diagnostics, diagnostic => diagnostic.PropertyPath.StartsWith("services.api.volumes", StringComparison.Ordinal));
         Assert.Contains(diagnostics, diagnostic => diagnostic is
             { PropertyPath: "services.api.networks", Code: "partially-supported-field" });
     }
@@ -564,18 +563,18 @@ public sealed class ComposeLoaderValidationTests
     [InlineData(@"d:\data:/data:ro")]
     [InlineData("C:/data:/data")]
     [InlineData("d:/data:/data:rw")]
-    public void Load_WindowsDriveVolumeSourcesAreDiagnosed(string volume)
+    public void Load_WindowsDriveVolumeSourcesKeepTheDrivePrefix(string volume)
     {
         using var files = new ComposeFiles(
             $"services:\n  api:\n    image: app\n    volumes:\n      - '{volume}'\n");
 
-        var diagnostic = Assert.Single(((ComposeProject)files.Load()).Diagnostics);
-
-        Assert.Equal(files.PrimaryPath, diagnostic.SourceFile);
-        Assert.Equal("services.api.volumes[0]", diagnostic.PropertyPath);
-        Assert.Equal("api", diagnostic.ServiceName);
-        Assert.Equal("partially-supported-field", diagnostic.Code);
-        Assert.DoesNotContain(volume, diagnostic.Message, StringComparison.Ordinal);
+        var project = (ComposeProject)files.Load();
+        Assert.Empty(project.Diagnostics);
+        var mount = Assert.Single(Assert.Single(project.Services).Mounts);
+        Assert.Equal(ComposeMountType.Bind, mount.Type);
+        Assert.Equal(volume[..7], mount.Source);
+        Assert.Equal("/data", mount.Target);
+        Assert.Equal(volume.EndsWith(":ro", StringComparison.Ordinal), mount.ReadOnly);
     }
 
     [Theory]
@@ -728,7 +727,7 @@ public sealed class ComposeLoaderValidationTests
     [InlineData("networks", "driver: bridge\n    external: true", "partially-supported-field")]
     [InlineData("networks", "driver: bridge\n    driver_opts:\n      custom: value", "partially-supported-field")]
     [InlineData("networks", "driver: bridge\n    internal: true", "partially-supported-field")]
-    [InlineData("volumes", "driver: bridge", "partially-supported-field")]
+    [InlineData("volumes", "driver: local", null)]
     [InlineData("secrets", "driver: bridge", "unsupported-field")]
     [InlineData("configs", "driver: bridge", "unsupported-field")]
     public void Load_ResourceDriverDefaultsAreScopedToNetworks(
@@ -781,7 +780,6 @@ public sealed class ComposeLoaderValidationTests
     [InlineData("networks", "{}", "{internal: true}", ".internal", "partially-supported-field")]
     [InlineData("networks", "{driver: bridge}", "{internal: true}", ".internal", "partially-supported-field")]
     [InlineData("networks", "{driver_opts: {}}", "{driver_opts: {'access.token': private-option-value}}", ".driver_opts[\"access.token\"]", "partially-supported-field")]
-    [InlineData("volumes", "{driver_opts: {}}", "{driver_opts: {'access.token': private-option-value}}", ".driver_opts[\"access.token\"]", "partially-supported-field")]
     [InlineData("secrets", "{}", "{file: private-option-value}", ".file", "unsupported-field")]
     [InlineData("configs", "{}", "{content: private-option-value}", ".content", "unsupported-field")]
     public void LoadMerged_ResourceOptionDiagnosticUsesMeaningfulOverlayProvenance(
@@ -803,7 +801,6 @@ public sealed class ComposeLoaderValidationTests
 
     [Theory]
     [InlineData("networks", "{internal: true}", "{external: false, x-note: private-option-value}")]
-    [InlineData("volumes", "{driver_opts: {type: local}}", "{external: false, x-note: private-option-value}")]
     public void LoadMerged_DefaultOverlayOptionsDoNotChangeResourceDiagnosticSource(
         string section, string baseDefinition, string overlayDefinition)
     {
@@ -924,8 +921,6 @@ public sealed class ComposeLoaderValidationTests
 
     [Theory]
     [InlineData("access_token: hidden-service-value", "services.api.access_token")]
-    [InlineData(@"volumes: ['C:\data:/data']", "services.api.volumes[0]")]
-    [InlineData("volumes: ['d:/data:/data:ro']", "services.api.volumes[0]")]
     [InlineData("depends_on:\n      db:\n        condition: service_started\n  db:\n    image: database\n    healthcheck:\n      test: NONE", "services.api.depends_on.db")]
     public async Task Up_StrictModeRejectsUnsupportedFieldsBeforeDockerAccess(string properties, string expectedPath)
     {

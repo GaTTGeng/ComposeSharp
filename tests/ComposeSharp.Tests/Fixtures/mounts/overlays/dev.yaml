@@ -1,0 +1,8 @@
+services:
+  app:
+    volumes:
+      - type: bind
+        source: ./current
+        target: /config
+        read_only: true
+        bind: { propagation: rprivate, create_host_path: false }

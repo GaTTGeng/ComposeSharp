@@ -1,0 +1,26 @@
+services:
+  app:
+    image: example/app
+    volumes:
+      - ./old:/config
+      - type: volume
+        source: database
+        target: /data
+        volume: { nocopy: true }
+      - /anonymous
+      - type: tmpfs
+        target: /scratch
+        tmpfs: { size: 4096 }
+      - 'C:\shared:D:\input:ro'
+      - 'logs:/logs:rw'
+      - './public:/public:ro'
+volumes:
+  database:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=1m
+    labels:
+      example.owner: app
+  logs:

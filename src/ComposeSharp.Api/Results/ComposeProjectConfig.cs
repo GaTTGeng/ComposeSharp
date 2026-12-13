@@ -48,7 +48,7 @@ public sealed record ComposeProjectConfig
     /// serialization. The loader does not retain every source field or top-level resource option;
     /// some retained deploy fields use its own limited spelling and shape, and scalar
     /// <c>develop</c> content is omitted because its watch rules are not modeled. Resolved service
-    /// environment values are included and may contain secrets; handle this text accordingly.
+    /// environment values and volume options are included and may contain secrets; handle this text accordingly.
     /// </remarks>
     public string? RenderedYaml { get; init; }
 }

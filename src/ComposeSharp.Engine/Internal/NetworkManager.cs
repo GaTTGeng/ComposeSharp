@@ -31,7 +31,8 @@ internal sealed class NetworkManager
             Labels = new Dictionary<string, string> { [ComposeConstants.ProjectLabel] = projectName }
         };
 
-    public async Task EnsureProjectInfrastructureAsync(DockerClient client, string projectName, ComposeProject project, CancellationToken ct)
+    public async Task EnsureProjectInfrastructureAsync(DockerClient client, string projectName, ComposeProject project,
+        IEnumerable<ServiceDefinition> selectedServices, CancellationToken ct)
     {
         // Even a project that declares no networks gets a "default" so services always have a network.
         var networks = project.Networks.Count > 0 ? project.Networks : (IReadOnlyList<string>)["default"];
@@ -39,8 +40,13 @@ internal sealed class NetworkManager
         foreach (var network in networks)
             await EnsureNetworkAsync(client, GetNetworkName(projectName, network), projectName, ct);
 
-        foreach (var volume in project.Volumes)
-            await EnsureVolumeAsync(client, GetVolumeName(projectName, volume), projectName, ct);
+        foreach (var volume in ProjectVolumes(project, selectedServices))
+        {
+            var request = BuildVolumeCreateParameters(projectName, volume);
+            // Docker may return an existing volume without applying any creation options.
+            var actual = await client.Volumes.CreateAsync(request, ct);
+            ValidateProjectVolume(request, actual);
+        }
     }
 
     public async Task CleanupNetworksAsync(DockerClient client, string projectName, CancellationToken ct)
@@ -58,18 +64,44 @@ internal sealed class NetworkManager
         }
     }
 
-    private static async Task EnsureVolumeAsync(DockerClient client, string name, string projectName, CancellationToken ct)
+    // Preserve short syntax without a declaration, but provision the implicit named
+    // volume with project ownership instead of letting Docker create it without labels.
+    internal static IEnumerable<ComposeVolume> ProjectVolumes(
+        ComposeProject project, IEnumerable<ServiceDefinition> selectedServices)
     {
-        try
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var volume in project.VolumeDefinitions.Values)
         {
-            await client.Volumes.CreateAsync(new VolumesCreateParameters
-            {
-                Name = name,
-                Labels = new Dictionary<string, string> { [ComposeConstants.ProjectLabel] = projectName }
-            }, ct);
+            names.Add(volume.Name);
+            yield return volume;
         }
-        // An existing volume is not an error: creation is idempotent by design.
-        catch (DockerApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict) { }
+        foreach (var mount in selectedServices.SelectMany(service => service.Mounts))
+        {
+            if (mount is { Type: ComposeMountType.Volume, Source: { } name } && names.Add(name))
+                yield return new ComposeVolume(name, false, null, null, null);
+        }
+    }
+
+    internal static VolumesCreateParameters BuildVolumeCreateParameters(string projectName, ComposeVolume volume)
+    {
+        var labels = volume.Labels?.ToDictionary() ?? new Dictionary<string, string>();
+        labels[ComposeConstants.ProjectLabel] = projectName;
+        return new VolumesCreateParameters
+        {
+            Name = GetVolumeName(projectName, volume.Name),
+            Driver = volume.Driver,
+            DriverOpts = volume.DriverOpts?.ToDictionary(),
+            Labels = labels
+        };
+    }
+
+    internal static void ValidateProjectVolume(VolumesCreateParameters request, VolumeResponse actual)
+    {
+        if (actual.Name != request.Name ||
+            request.Labels.Any(pair => actual.Labels is null || !actual.Labels.Contains(pair)) ||
+            request.Driver is not null && request.Driver != actual.Driver ||
+            request.DriverOpts?.Any(pair => actual.Options is null || !actual.Options.Contains(pair)) == true)
+            throw new InvalidOperationException("Existing volume ownership or settings do not match the project declaration.");
     }
 
     public async Task CleanupVolumesAsync(DockerClient client, string projectName, CancellationToken ct)

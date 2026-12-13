@@ -435,13 +435,13 @@ internal sealed class ContainerLifecycle
             : int.MaxValue;
     }
 
-    private HostConfig BuildHostConfig(string projectName, ComposeProject project, ServiceDefinition service)
+    internal static HostConfig BuildHostConfig(string projectName, ComposeProject project, ServiceDefinition service)
     {
-        // HostConfig carries everything host-scoped: bind strings, port bindings, restart policy,
+        // HostConfig carries everything host-scoped: mounts, port bindings, restart policy,
         // the primary network, and the device/capability/resource flags from the service definition.
         return new HostConfig
         {
-            Binds = service.Volumes.Select(v => ResolveVolume(projectName, project.WorkingDirectory, v)).ToList(),
+            Mounts = service.Mounts.Select(mount => BuildMount(projectName, mount)).ToList(),
             PortBindings = BuildPortBindings(service.Ports),
             RestartPolicy = BuildRestartPolicy(service.Restart),
             ExtraHosts = service.ExtraHosts.ToList(),
@@ -519,24 +519,17 @@ internal sealed class ContainerLifecycle
         };
     }
 
-    /// <summary>
-    /// Resolves a short volume syntax into a bind string: path-like sources become absolute host paths
-    /// relative to the working directory, bare names become project-prefixed named volumes.
-    /// </summary>
-    public static string ResolveVolume(string projectName, string workingDirectory, string value)
+    private static Mount BuildMount(string projectName, ComposeMount mount) => new()
     {
-        var parts = value.Split(':');
-        if (parts.Length < 2) return value;
-
-        var source = parts[0];
-        // Path-like sources resolve against the working directory; bare names become project volumes.
-        if (source.StartsWith('.') || source.StartsWith('/') || source.StartsWith('\\') || source.Contains('\\') || source.Contains('/'))
-            source = Path.GetFullPath(Path.Combine(workingDirectory, source));
-        else
-            source = NetworkManager.GetVolumeName(projectName, source);
-
-        parts[0] = source;
-        return string.Join(':', parts);
-    }
+        Type = mount.Type.ToString().ToLowerInvariant(),
+        Source = mount.Type == ComposeMountType.Volume && mount.Source is { } volume
+            ? NetworkManager.GetVolumeName(projectName, volume)
+            : mount.Source,
+        Target = mount.Target,
+        ReadOnly = mount.ReadOnly,
+        BindOptions = mount.BindPropagation is { } mode ? new BindOptions { Propagation = mode } : null,
+        VolumeOptions = mount.VolumeNoCopy ? new VolumeOptions { NoCopy = true } : null,
+        TmpfsOptions = mount.TmpfsSizeBytes is { } size ? new TmpfsOptions { SizeBytes = size } : null
+    };
 }
 // ReSharper restore MemberCanBePrivate.Global

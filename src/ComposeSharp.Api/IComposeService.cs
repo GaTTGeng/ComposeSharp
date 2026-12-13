@@ -166,8 +166,8 @@ public interface IComposeService
     /// <summary>Returns the project summary and a normalized YAML snapshot of selected services.</summary>
     /// <remarks>
     /// <see cref="ComposeProjectConfig.RenderedYaml"/> contains fields retained by the loader after
-    /// interpolation and env_file resolution, including potentially sensitive environment values.
-    /// Unmodeled source fields and top-level resource options are omitted. Generation uses active profiles
+    /// interpolation and env_file resolution, including potentially sensitive environment values and
+    /// volume driver options. Unmodeled source fields are omitted. Generation uses active profiles
     /// unless services are explicitly selected, and does not inspect Docker resources or write files.
     /// </remarks>
     Task<ComposeProjectConfig> GenerateAsync(ComposeProjectContext context, ComposeGenerateOptions? options = null, CancellationToken cancellationToken = default);

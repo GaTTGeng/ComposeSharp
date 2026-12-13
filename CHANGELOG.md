@@ -16,6 +16,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Service mounts now distinguish binds, named and anonymous volumes, and tmpfs. Bind sources resolve from the first file and must already exist. Project volumes apply driver, options and labels; unsupported mount settings and external volumes fail at load time instead of silently changing meaning.
+
 - Port declarations support long syntax, ranges and multiple host bindings.
 - `ComposeFileMerger.MergeWithEnv` now applies explicit interpolation overrides per call without mutating process-wide environment variables, honors platform-specific key matching, and preserves runtime-specific empty-value behavior.
 - `ListAsync` derives project status from all labeled containers and follows Docker's default container listing for project inclusion unless `All` is enabled.

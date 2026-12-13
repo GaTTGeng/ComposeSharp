@@ -10,6 +10,7 @@ namespace ComposeSharp.Loader.Models;
 /// <list type="bullet">
 /// <item><description><c>Command</c>/<c>Entrypoint</c>: scalar YAML becomes a single-element list rather than being shell-split.</description></item>
 /// <item><description><c>Environment</c>: flattened <c>KEY=VALUE</c> entries — values from each <c>env_file</c> first, then the inline <c>environment</c> block. <c>env_file</c> contents are container inputs and are not interpolation sources for the YAML text.</description></item>
+/// <item><description><c>Volumes</c>: original short entries only. Use <see cref="Mounts"/> for all supported short and long entries.</description></item>
 /// <item><description><c>Ports</c>: short and supported long syntax publish ports; omitted host ports request dynamic allocation.</description></item>
 /// <item><description><c>DependsOn</c>: dependency names only — long-form conditions are dropped. The engine starts selected dependencies first, waits for running state when no health check is enabled, and waits for healthy state when one is enabled.</description></item>
 /// <item><description><c>Profiles</c>: selection happens later via <c>ComposeProjectContext.Profiles</c>; the loader does not filter services here.</description></item>
@@ -86,4 +87,8 @@ public sealed record ServiceDefinition(
     string? OomScoreAdj,
     IReadOnlyList<string> GroupAdd,
     string? RestartMaxRetries,
-    IReadOnlyDictionary<string, string> Annotations);
+    IReadOnlyDictionary<string, string> Annotations)
+{
+    /// <summary>Validated service volumes in declaration order, with bind paths resolved against the first file.</summary>
+    public IReadOnlyList<ComposeMount> Mounts { get; init; } = [];
+}

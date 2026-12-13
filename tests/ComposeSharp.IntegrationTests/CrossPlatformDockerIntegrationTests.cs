@@ -297,9 +297,14 @@ public class CrossPlatformDockerIntegrationTests
                 image: {env.Image}
                 command: {env.ReadVolumeMarkerCommandYaml}
                 volumes:
-                  - '{env.VolumeMount("data")}'
+                  - type: volume
+                    source: data
+                    target: '{env.VolumeTarget}'
             volumes:
               data:
+                driver: local
+                labels:
+                  example.purpose: persistence
             """);
         var service = new ComposeService();
 
@@ -313,7 +318,9 @@ public class CrossPlatformDockerIntegrationTests
 
             // Tear down containers and networks without removing named volumes.
             await service.DownAsync(context, new ComposeDownOptions { TimeoutSeconds = 2, RemoveVolumes = false });
-            Assert.Single(await ListProjectVolumesAsync(client, context.ProjectName));
+            var retained = Assert.Single(await ListProjectVolumesAsync(client, context.ProjectName));
+            Assert.Equal("local", retained.Driver);
+            Assert.Equal("persistence", retained.Labels["example.purpose"]);
 
             // Start a fresh container mounting the same named volume and verify the marker persisted.
             await service.UpAsync(context, new ComposeUpOptions { Services = ["reader"] });
@@ -328,6 +335,61 @@ public class CrossPlatformDockerIntegrationTests
         finally
         {
             await SafeCleanupAsync(service, context, directory, removeVolumes: true);
+        }
+    }
+
+    [Fact]
+    public async Task Mounts_LinuxContainerReadsBindAndWritesAnonymousVolumeAndTmpfs()
+    {
+        var env = GetRequiredEnvironmentOrSkip();
+        if (env is null || env.IsWindowsDaemon) return;
+        await EnsureImageReadyAsync(env);
+        var (context, directory) = CreateTempProject("xp-mounts", $"""
+            services:
+              app:
+                image: {env.Image}
+                command:
+                  - sh
+                  - -ec
+                  - |
+                    grep -q expected /input/marker
+                    ! touch /input/unexpected
+                    cp /input/marker /scratch/copy
+                    cp /scratch/copy /anonymous/copy
+                    grep -q expected /anonymous/copy
+                volumes:
+                  - ./input:/input:ro
+                  - /anonymous
+                  - type: tmpfs
+                    target: /scratch
+                    tmpfs:
+                      size: 1048576
+            """);
+        var service = new ComposeService();
+        try
+        {
+            var input = Directory.CreateDirectory(Path.Combine(directory, "input"));
+            File.WriteAllText(Path.Combine(input.FullName, "marker"), "expected");
+            await service.UpAsync(context);
+            using var client = new DockerClientFactory().CreateClient();
+            var container = Assert.Single(await ListProjectContainersAsync(client, context.ProjectName));
+            Assert.Equal(0, (await client.Containers.WaitContainerAsync(container.ID)).StatusCode);
+            var inspect = await client.Containers.InspectContainerAsync(container.ID);
+            Assert.Contains(inspect.Mounts, m => m.Destination == "/input" && m.Type == "bind" && !m.RW);
+            Assert.Contains(inspect.Mounts, m => m.Destination == "/anonymous" && m.Type == "volume");
+            Assert.Contains(inspect.Mounts, m => m.Destination == "/scratch" && m.Type == "tmpfs");
+            Assert.False(File.Exists(Path.Combine(input.FullName, "unexpected")));
+        }
+        finally
+        {
+            try
+            {
+                await service.RemoveAsync(context, new ComposeRemoveOptions { Force = true, Volumes = true });
+            }
+            finally
+            {
+                await SafeCleanupAsync(service, context, directory, removeVolumes: true);
+            }
         }
     }
 
@@ -560,9 +622,9 @@ public class CrossPlatformDockerIntegrationTests
             ? """["cmd", "/c", "echo cross-out-1& (1>&2 echo cross-err-1)& echo cross-out-2& (1>&2 echo cross-err-2)"]"""
             : """["sh", "-c", "echo cross-out-1; echo cross-err-1 >&2; echo cross-out-2; echo cross-err-2 >&2"]""";
 
-        public string VolumeMount(string volumeName) => IsWindowsDaemon
-            ? $"{volumeName}:C:\\data"
-            : $"{volumeName}:/data";
+        public string VolumeTarget => IsWindowsDaemon ? @"C:\data" : "/data";
+
+        public string VolumeMount(string volumeName) => $"{volumeName}:{VolumeTarget}";
 
         public string WriteVolumeMarkerCommandYaml(string markerValue) => IsWindowsDaemon
             ? $$"""["cmd", "/c", "echo {{markerValue}}> C:\\data\\marker.txt"]"""
