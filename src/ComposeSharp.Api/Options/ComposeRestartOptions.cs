@@ -11,13 +11,13 @@ namespace ComposeSharp.Api;
 /// <summary>Options for restarting the project's containers.</summary>
 public sealed record ComposeRestartOptions
 {
-    /// <summary>Restricts the restart to these service names; null restarts every project service.</summary>
+    /// <summary>Initial services to restart; null selects all active services. An empty list selects none.</summary>
     public IReadOnlyList<string>? Services { get; init; }
 
     /// <summary>Grace period in seconds before containers are force-killed on shutdown.</summary>
     public int? TimeoutSeconds { get; init; }
 
-    /// <summary>Do not restart dependent services along with the selection.</summary>
+    /// <summary>Do not propagate explicit restarts to running dependents with <c>restart: true</c>.</summary>
     public bool NoDeps { get; init; }
 }
 // ReSharper restore UnusedMember.Global

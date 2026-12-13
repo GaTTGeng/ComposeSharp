@@ -9,7 +9,7 @@ namespace ComposeSharp.Api;
 /// <summary>Options for creating service containers without a full <c>up</c>.</summary>
 public sealed record ComposeCreateOptions
 {
-    /// <summary>Restricts creation to these service names; null creates every selected service.</summary>
+    /// <summary>Target services and their dependencies; null selects all active services.</summary>
     public IReadOnlyList<string>? Services { get; init; }
 
     /// <summary>Build images before creating containers.</summary>
@@ -38,7 +38,7 @@ public sealed record ComposeCreateOptions
     /// <summary>Grace period in seconds when stopping containers during recreation.</summary>
     public int? TimeoutSeconds { get; init; }
 
-    /// <summary>Maximum seconds to wait for each dependency to become ready; null waits until readiness, failure, or cancellation.</summary>
+    /// <summary>Time limit in seconds per dependency (1–4,294,967); null waits until readiness, failure, or cancellation.</summary>
     public int? DependencyWaitTimeoutSeconds { get; init; }
 }
 // ReSharper restore UnusedMember.Global

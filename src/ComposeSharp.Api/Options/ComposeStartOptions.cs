@@ -7,7 +7,7 @@ namespace ComposeSharp.Api;
 /// <summary>Options for starting already-created containers.</summary>
 public sealed record ComposeStartOptions
 {
-    /// <summary>Restricts the start to these service names; null starts every project service.</summary>
+    /// <summary>Target services and their dependencies; null selects all active services.</summary>
     public IReadOnlyList<string>? Services { get; init; }
 
     /// <summary>Receives output from the started containers; null does not attach.</summary>
@@ -22,7 +22,7 @@ public sealed record ComposeStartOptions
     /// <summary>Upper bound in seconds for <see cref="Wait"/> before the call fails.</summary>
     public int? WaitTimeoutSeconds { get; init; }
 
-    /// <summary>Maximum seconds to wait for each dependency to become ready; null waits until readiness, failure, or cancellation.</summary>
+    /// <summary>Time limit in seconds per dependency (1–4,294,967); null waits until readiness, failure, or cancellation.</summary>
     public int? DependencyWaitTimeoutSeconds { get; init; }
 }
 // ReSharper restore UnusedMember.Global

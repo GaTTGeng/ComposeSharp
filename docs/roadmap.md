@@ -55,7 +55,7 @@ Reimplement every Docker Compose CLI UX feature. The public SDK should prioritiz
 
 Service mounts now use typed Docker requests and project-labeled named volumes. External ownership and custom resource names remain unsupported. Broader cleanup reporting and orphan policies are tracked by [#21](https://github.com/GaTTGeng/ComposeSharp/issues/21).
 
-Dependency-aware startup now includes selected services' transitive dependencies, rejects missing dependencies and cycles, and waits for dependencies to run or become healthy before starting dependents. Health checks inherited from images are detected, and callers can set an optional per-dependency timeout. Long-form `depends_on` values are not retained; conditions that differ from current readiness behavior produce diagnostics.
+Dependency-aware startup retains short and long `depends_on` syntax, waits for running, healthy or successfully completed replicas and supports optional edges. Teardown reverses the selected graph. Restart propagation covers explicit `RestartAsync` calls, not runtime restarts or service recreation. See [dependency behavior](compose-field-matrix.md#dependency-behavior). Reporting and recovery after partial startup remain separate [#21](https://github.com/GaTTGeng/ComposeSharp/issues/21) work.
 
 The field audit reports value-free diagnostics for unknown, unsupported, and partially applied Compose fields, including explicit empty command overrides and daemon-dependent defaults. Callers can inspect them through `LoadProject` or `GenerateAsync`, or select strict validation to reject the configuration before Docker Engine operations. See the [field matrix](compose-field-matrix.md) for diagnostic coverage and each field's actual behavior.
 

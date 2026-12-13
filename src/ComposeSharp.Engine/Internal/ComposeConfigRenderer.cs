@@ -101,7 +101,17 @@ internal static class ComposeConfigRenderer
         Add(result, "restart", service.Restart);
         if (service.Healthcheck is { } healthcheck)
             result["healthcheck"] = RenderHealthcheck(healthcheck);
-        AddList(result, "depends_on", service.DependsOn);
+        if (service.DependencyOptions.Count > 0)
+            result["depends_on"] = service.DependencyOptions.ToDictionary(
+                pair => pair.Key,
+                pair => (object?)new Dictionary<string, object?>
+                {
+                    ["condition"] = pair.Value.Condition,
+                    ["required"] = pair.Value.Required,
+                    ["restart"] = pair.Value.Restart
+                }, StringComparer.Ordinal);
+        else
+            AddList(result, "depends_on", service.DependsOn);
         AddList(result, "networks", service.Networks);
         AddList(result, "extra_hosts", service.ExtraHosts);
         AddTrue(result, "privileged", service.Privileged);

@@ -291,6 +291,78 @@ public class ComposeServiceIntegrationTests
         Assert.NotNull(result);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(7)]
+    public async Task UpAsync_RequiresSuccessfulJobAndPropagatesOnlyExplicitRestarts(int exitCode)
+    {
+        if (!DockerAvailable) return;
+        await EnsureBusyBoxAsync();
+
+        var directory = Directory.CreateTempSubdirectory("dependency-conditions-");
+        var context = new ComposeProjectContext
+        {
+            ProjectName = $"conditions-{Guid.NewGuid():N}",
+            WorkingDirectory = directory.FullName, ComposeFileName = "compose.yaml",
+            ValidationMode = ComposeValidationMode.Strict
+        };
+        var service = new ComposeService();
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "compose.yaml"), $$"""
+                services:
+                  app:
+                    image: busybox:1.36
+                    command: ["sleep", "300"]
+                    depends_on:
+                      database: {condition: service_healthy, restart: true}
+                      migrate: {condition: service_completed_successfully}
+                      cache: {required: false}
+                  migrate:
+                    image: busybox:1.36
+                    command: ["sh", "-c", "exit {{exitCode}}"]
+                    depends_on:
+                      database: {condition: service_started}
+                  database:
+                    image: busybox:1.36
+                    command: ["sleep", "300"]
+                    healthcheck:
+                      test: ["CMD", "true"]
+                      interval: 1s
+                """);
+            var options = new ComposeUpOptions { Services = ["app"], DependencyWaitTimeoutSeconds = 20 };
+            if (exitCode != 0)
+            {
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(() => service.UpAsync(context, options));
+                Assert.Contains("migrate", error.Message);
+                Assert.Contains("code 7", error.Message);
+                Assert.DoesNotContain(await service.PsAsync(context, new ComposePsOptions { All = true }),
+                    container => container.Service == "app");
+                return;
+            }
+
+            await service.UpAsync(context, options);
+            var containers = await service.PsAsync(context, new ComposePsOptions { All = true });
+            var app = Assert.Single(containers, container => container.Service == "app");
+            Assert.Equal("exited", Assert.Single(containers, container => container.Service == "migrate").State);
+            using var client = new DockerClientFactory().CreateClient();
+            var started = (await client.Containers.InspectContainerAsync(app.ID)).State.StartedAt;
+            var restart = new ComposeRestartOptions { Services = ["database"], TimeoutSeconds = 1 };
+            await service.RestartAsync(context, restart with { NoDeps = true });
+            Assert.Equal(started, (await client.Containers.InspectContainerAsync(app.ID)).State.StartedAt);
+            await service.RestartAsync(context, restart);
+            Assert.NotEqual(started, (await client.Containers.InspectContainerAsync(app.ID)).State.StartedAt);
+            await service.StopAsync(context, new ComposeStopOptions { Services = ["app"], TimeoutSeconds = 1 });
+            await service.RestartAsync(context, restart);
+            Assert.False((await client.Containers.InspectContainerAsync(app.ID)).State.Running);
+        }
+        finally
+        {
+            try { await DownAndAssertNoProjectNetworksAsync(service, context); }
+            finally { directory.Delete(recursive: true); }
+        }
+    }
+
     [Fact]
     public async Task UpAsync_IncludesSelectedDependenciesAndWaitsForTheirHealthchecks()
     {

@@ -9,6 +9,7 @@ This is an incremental Compose merge implementation, not full Compose Specificat
 | Scalars, `null`, and changes between YAML shapes | Later value replaces the earlier value. |
 | Mappings | Keys are merged recursively; a later scalar value for a matching key replaces the earlier value. This covers mapping-form `environment`, `labels`, build arguments, and top-level resource definitions. |
 | Standard lists | Base entries are retained and overlay entries are appended. Matching scalar entries are retained once. |
+| `depends_on` | Lists follow standard list merging. Long-form mappings merge recursively by dependency name and option; switching between a list and a mapping replaces the earlier form. |
 | `environment` and `labels` list form | Entries are matched by the text before `=`; the later entry replaces a matching earlier entry. |
 | `volumes`, `secrets`, and `configs` service lists | Entries with the same container target replace the earlier entry; entries with new targets are appended. |
 | `ports` service lists | Target ranges are expanded before merging. Entries with the same normalized host IP, published port, target and protocol replace the earlier entry, including equivalent short and long forms; distinct entries are appended. Matching entries replace as a whole rather than merging their attributes. Diagnostic indices refer to the expanded merged list. |

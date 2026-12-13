@@ -12,7 +12,7 @@ namespace ComposeSharp.Loader.Models;
 /// <item><description><c>Environment</c>: flattened <c>KEY=VALUE</c> entries — values from each <c>env_file</c> first, then the inline <c>environment</c> block. <c>env_file</c> contents are container inputs and are not interpolation sources for the YAML text.</description></item>
 /// <item><description><c>Volumes</c>: original short entries only. Use <see cref="Mounts"/> for all supported short and long entries.</description></item>
 /// <item><description><c>Ports</c>: short and supported long syntax publish ports; omitted host ports request dynamic allocation.</description></item>
-/// <item><description><c>DependsOn</c>: dependency names only — long-form conditions are dropped. The engine starts selected dependencies first, waits for running state when no health check is enabled, and waits for healthy state when one is enabled.</description></item>
+/// <item><description><c>DependsOn</c> retains dependency names in either syntax. <see cref="DependencyOptions"/> holds long-form conditions and flags only; the short list keeps the effective-healthcheck readiness policy.</description></item>
 /// <item><description><c>Profiles</c>: selection happens later via <c>ComposeProjectContext.Profiles</c>; the loader does not filter services here.</description></item>
 /// <item><description><c>Deploy</c>: only <c>replicas</c> currently affects the engine.</description></item>
 /// <item><description><c>Secrets</c>/<c>Configs</c>: names are parsed and surfaced but never provisioned or mounted.</description></item>
@@ -89,6 +89,16 @@ public sealed record ServiceDefinition(
     string? RestartMaxRetries,
     IReadOnlyDictionary<string, string> Annotations)
 {
+    /// <summary>Long-form <c>depends_on</c> options keyed by dependency service name.</summary>
+    public IReadOnlyDictionary<string, ComposeDependency> DependencyOptions { get; init; } =
+        new Dictionary<string, ComposeDependency>(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Validated service volumes in declaration order, with bind paths resolved against the first file.</summary>
     public IReadOnlyList<ComposeMount> Mounts { get; init; } = [];
 }
+
+/// <summary>A long-form <c>depends_on</c> entry. It does not change Docker's restart policy.</summary>
+/// <param name="Condition">One of <c>service_started</c>, <c>service_healthy</c> or <c>service_completed_successfully</c>.</param>
+/// <param name="Required">When false, a missing or unready dependency does not block its dependent.</param>
+/// <param name="Restart">Propagate explicit project restarts of the dependency to this service.</param>
+public sealed record ComposeDependency(string Condition = "service_started", bool Required = true, bool Restart = false);

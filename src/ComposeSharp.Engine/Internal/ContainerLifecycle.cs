@@ -152,76 +152,6 @@ internal sealed class ContainerLifecycle
         }
     }
 
-    /// <summary>Waits until every container for a service satisfies the dependency readiness policy.</summary>
-    public async Task WaitForDependencyReadinessAsync(
-        DockerClient client,
-        string projectName,
-        string blockedService,
-        ServiceDefinition dependency,
-        TimeSpan? timeout,
-        CancellationToken ct)
-    {
-        var containers = FilterOneOffContainers(
-            await ListServiceContainersAsync(client, projectName, dependency.Name, true, ct), includeOneOff: false).ToList();
-        if (containers.Count == 0)
-            throw new InvalidOperationException($"Service '{blockedService}' depends on '{dependency.Name}', but the dependency has no containers to start.");
-
-        var deadline = timeout is { } limit ? DateTimeOffset.UtcNow + limit : (DateTimeOffset?)null;
-        while (true)
-        {
-            ct.ThrowIfCancellationRequested();
-            var waiting = new List<string>();
-            var waitingForHealthy = false;
-            foreach (var container in containers)
-            {
-                ContainerInspectResponse inspect;
-                try
-                {
-                    inspect = await client.Containers.InspectContainerAsync(container.ID, ct);
-                }
-                catch (DockerApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
-                {
-                    throw new InvalidOperationException($"Service '{blockedService}' depends on '{dependency.Name}', but dependency container '{container.ID}' disappeared before it became ready.", ex);
-                }
-
-                var state = inspect.State;
-                var requireHealthy = RequiresHealthy(inspect);
-                waitingForHealthy |= requireHealthy;
-
-                if (requireHealthy && string.Equals(state?.Health?.Status, "unhealthy", StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException($"Service '{blockedService}' depends on '{dependency.Name}', but dependency container '{container.ID}' became unhealthy.");
-
-                if (!IsRunningNormally(state))
-                {
-                    var actual = state?.Paused == true ? "paused"
-                        : state?.Restarting == true ? "restarting"
-                        : state?.Status ?? "unknown";
-                    if (state?.Paused == true || state?.Restarting == true || actual is "created" or "restarting" or "unknown")
-                    {
-                        waiting.Add($"{container.ID[..Math.Min(12, container.ID.Length)]} ({actual})");
-                        continue;
-                    }
-
-                    throw new InvalidOperationException($"Service '{blockedService}' depends on '{dependency.Name}', but dependency container '{container.ID}' entered state '{actual}' before it became ready.");
-                }
-
-                if (requireHealthy && !string.Equals(state?.Health?.Status, "healthy", StringComparison.OrdinalIgnoreCase))
-                    waiting.Add($"{container.ID[..Math.Min(12, container.ID.Length)]} ({state?.Health?.Status ?? "health status unavailable"})");
-            }
-
-            if (waiting.Count == 0)
-                return;
-
-            if (deadline is { } expiry && DateTimeOffset.UtcNow >= expiry)
-            {
-                var readiness = waitingForHealthy ? "healthy" : "running";
-                throw new TimeoutException($"Service '{blockedService}' timed out waiting for dependency '{dependency.Name}' to become {readiness}. Pending containers: {string.Join(", ", waiting)}.");
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(200), ct);
-        }
-    }
-
     internal static bool RequiresHealthy(ContainerInspectResponse inspect)
     {
         var effectiveTest = inspect.Config?.Healthcheck?.Test;
@@ -241,14 +171,22 @@ internal sealed class ContainerLifecycle
         return first is not null && !string.Equals(first, "NONE", StringComparison.OrdinalIgnoreCase);
     }
 
-    public async Task RestartContainersAsync(DockerClient client, string projectName, IReadOnlyList<string>? services, int? timeout, CancellationToken ct)
+    public async Task<bool> RestartContainersAsync(
+        DockerClient client, string projectName, IReadOnlyList<string>? services, int? timeout, CancellationToken ct,
+        bool includeStopped = true)
     {
-        var containers = await GetTargetContainersAsync(client, projectName, services, true, ct);
-        foreach (var container in containers)
+        // Propagation must not bring back a deliberately stopped service or a completed job.
+        var containers = await GetTargetContainersAsync(client, projectName, services, includeStopped, ct);
+        var restarted = false;
+        foreach (var container in FilterOneOffContainers(containers, includeOneOff: false))
         {
+            if (!includeStopped && !string.Equals(container.State, "running", StringComparison.OrdinalIgnoreCase))
+                continue;
             await client.Containers.RestartContainerAsync(container.ID,
                 new ContainerRestartParameters { WaitBeforeKillSeconds = (uint)(timeout ?? 10) }, ct);
+            restarted = true;
         }
+        return restarted;
     }
 
     public async Task KillContainersAsync(DockerClient client, string projectName, IReadOnlyList<string>? services, string signal, CancellationToken ct)
