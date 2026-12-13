@@ -16,7 +16,7 @@ namespace ComposeSharp.Engine;
 /// Default <see cref="IComposeService"/> implementation backed by Docker.DotNet.
 /// Loads a Compose project from disk and manages only the Docker resources labeled with that project's name.
 /// </summary>
-public sealed class ComposeService : IComposeService
+public sealed partial class ComposeService : IComposeService
 {
     private readonly ComposeFileLoader _loader = new();
     private readonly DockerClientFactory _clientFactory = new();

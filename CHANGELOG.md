@@ -8,6 +8,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `ComposeService.PreviewDown` classifies supplied container and volume snapshots against local project settings without contacting Docker. It does not perform teardown.
 - `LoadProject` and `GenerateAsync` expose value-free diagnostics for unknown, unsupported, and partially applied Compose fields; strict validation rejects them before Docker Engine operations.
 - `UpAsync`, `CreateAsync`, and `StartAsync` honor long-form `depends_on` conditions for running, healthy and successfully completed replicas, with optional dependencies and per-dependency timeouts. Missing or inactive required dependencies and cycles fail before resource creation. Short syntax retains its effective health-check behavior.
 - `GenerateAsync` preserves long-form dependency conditions and flags. Invalid conditions fail validation before Docker access.

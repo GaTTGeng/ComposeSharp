@@ -113,6 +113,19 @@ builder.Services.AddComposeSharp();
 
 `ComposeProjectContext` 不会被隐藏到全局配置里。项目名、工作目录、镜像仓库凭据和 Docker socket 都由调用方明确传入，这对同一进程管理多个项目很重要。
 
+## 用已有快照预览关闭范围
+
+使用具体类 `ComposeService`，传入已采集的 `ContainerSummary` 和 `VolumesSummary` 列表。`PreviewDown` 只读取本地配置，不访问 Docker，也不要求现有 `IComposeService` 实现新增方法。
+
+```csharp
+var preview = compose.PreviewDown(project, containerSnapshot, volumeSnapshot,
+    new ComposeDownOptions { RemoveVolumes = true });
+foreach (var volume in preview.Volumes)
+    Console.WriteLine(volume.Disposition);
+```
+
+示例中的参数只用于预览。`Candidate` 表示快照符合当前配置的服务选择和归属规则。显式指定服务列表时，即使列出全部服务，项目卷也会保留。配置中声明的外部卷始终保留。`Unknown` **不保证保留**：实际执行 `DownAsync` 时，仅按标签筛选的资源或带有旧项目标签的卷仍可能受到影响。预览不能发现快照遗漏的资源，也不判断匿名卷的归属、不覆盖网络或报告实际执行结果。详见[预览边界](docs/compose-field-matrix.md#offline-teardown-preview)。
+
 ## 当前能力与边界
 
 `restart: on-failure:N` 会将重试次数传给 Docker。次数范围为 0 到 2147483647；零或省略次数表示无限重试。非法后缀会被拒绝，错误包含源文件、服务和属性信息。

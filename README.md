@@ -85,6 +85,19 @@ builder.Services.AddComposeSharp();
 
 Resolve `IComposeService` from the container. `ComposeProjectContext` stays explicit at the call site, which keeps project names, working directories, registry credentials, and Docker endpoints visible in multi-project applications.
 
+## Preview teardown from snapshots
+
+With a concrete `ComposeService`, pass previously collected `ContainerSummary` and `VolumesSummary` lists. `PreviewDown` reads local configuration, not Docker. It is not a new requirement for `IComposeService` implementations.
+
+```csharp
+var preview = compose.PreviewDown(project, containerSnapshot, volumeSnapshot,
+    new ComposeDownOptions { RemoveVolumes = true });
+foreach (var volume in preview.Volumes)
+    Console.WriteLine(volume.Disposition);
+```
+
+The flag above only previews the request. `Candidate` means the snapshot matches the loaded selection and ownership rules. An explicit service list retains project volumes, even if it names every service. Declared external volumes stay reserved. `Unknown` is **not** a retention guarantee: label-only teardown or a stale project-labeled volume can still be affected by `DownAsync`. The preview cannot discover omitted resources, resolve anonymous volume ownership or report networks and actual outcomes. See [scope and examples](docs/compose-field-matrix.md#offline-teardown-preview).
+
 ## What the loader understands
 
 Short and long port mappings preserve explicit IPv4 and IPv6 host addresses, TCP/UDP/SCTP protocols, and multiple host bindings. Target ranges expand to individual bindings; a published range for one target lets Docker select a port in that range. An omitted or zero published port requests dynamic allocation. An omitted host IP uses the Docker network's default binding address, which can expose the port on all interfaces; specify `127.0.0.1` or `::1` for a loopback binding. `PortAsync` reports the first binding of the selected running container and protocol. Invalid ranges, conflicting fixed host bindings within a service, host network mode with ports, and unsupported long-form options are rejected during loading. A published range for one target is rejected before resource creation when the Docker daemon runs Windows, where NAT does not support it. Port names are retained for configuration snapshots; Swarm `mode`, `app_protocol`, and other long-form options are not supported.

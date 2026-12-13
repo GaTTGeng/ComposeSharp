@@ -79,6 +79,21 @@ Each dependency is checked against all regular replicas listed when the wait beg
 
 `DownAsync` stops and removes only selected services in reverse dependency order. `restart` defaults to `false`. A successful explicit `RestartAsync` propagates once along opted-in edges to running dependents in active profiles, unless `NoDeps` is set. It neither waits for readiness nor propagates Docker runtime restarts or `UpAsync` recreation. Empty service lists select nothing for down and restart. In label-only fallback without a Compose file, no dependency graph is available.
 
+## Offline teardown preview
+
+`ComposeService.PreviewDown` is advisory. It classifies only the supplied container and volume summaries in input order, not shutdown order. It uses the same local loader, profile and explicit service selection, and dependency validation as `DownAsync`. An explicit empty service list returns empty results without loading a file. The preview never calls Docker and is not consumed by teardown.
+
+| Snapshot evidence | Disposition |
+| --- | --- |
+| Missing ID or name; absent or different project label | `SkippedMissingIdentifier` or `SkippedOutsideProject`. Container names and summary display fields do not establish ownership. Duplicate nonempty IDs within a kind are rejected. |
+| Volume reserved by a current external declaration | `RetainedExternalVolume`, even with a stale label. External reservations take precedence over label checks. |
+| Project container without a selected service label | `RetainedUnselectedService`. With a loaded definition, this includes orphaned services. The preview does not implement an orphan removal policy. |
+| Project volume with partial profile selection or explicit services; otherwise no volume removal requested | `RetainedPartialProject` or `RetainedByVolumePolicy`. |
+| Otherwise eligible labeled resource but no project loaded, or a volume name not recognized as declared or implicit managed storage | `Unknown`. The report sets `LabelOnly` on fallback. Actual teardown can still act on labels; keep the Compose file available to identify external volumes. |
+| Otherwise selected project container or matching managed named volume | `Candidate`. This is neither permission to remove a resource nor confirmation that removal will succeed. |
+
+Snapshots can be stale or filtered. For example, `PsAsync` can omit inactive services and `VolumesAsync` only lists project-labeled volumes. An absent entry proves nothing. The preview does not check current state, network or image cleanup, anonymous volume ownership, stop results, rollback or partial failures. Returned identifiers may be sensitive. [Offline preview tests](../tests/ComposeSharp.Tests/DownPreviewTests.cs) exercise supplied snapshots only.
+
 ## Top-level project fields
 
 | Compose field(s) | Model member(s) | Status | Current behavior |
