@@ -42,6 +42,8 @@ internal static class ComposeConfigRenderer
     private static Dictionary<string, object?> RenderVolume(ComposeVolume volume)
     {
         var result = new Dictionary<string, object?>();
+        AddTrue(result, "external", volume.External);
+        Add(result, "name", volume.ExternalName);
         Add(result, "driver", volume.Driver);
         AddMap(result, "driver_opts", volume.DriverOpts);
         AddMap(result, "labels", volume.Labels);

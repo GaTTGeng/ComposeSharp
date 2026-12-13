@@ -9,7 +9,7 @@ namespace ComposeSharp.Engine.Internal;
 
 /// <summary>
 /// Creates and removes the networks and named volumes of a Compose project.
-/// Everything is labeled with the project name so create/cleanup stays scoped to that project.
+/// External volume references are inspected but never provisioned or removed here.
 /// </summary>
 internal sealed class NetworkManager
 {
@@ -31,20 +31,33 @@ internal sealed class NetworkManager
             Labels = new Dictionary<string, string> { [ComposeConstants.ProjectLabel] = projectName }
         };
 
-    public async Task EnsureProjectInfrastructureAsync(DockerClient client, string projectName, ComposeProject project,
-        IEnumerable<ServiceDefinition> selectedServices, CancellationToken ct)
+    public Task EnsureProjectInfrastructureAsync(DockerClient client, string projectName, ComposeProject project,
+        IEnumerable<ServiceDefinition> selectedServices, CancellationToken ct) =>
+        EnsureInfrastructureAsync(client.Volumes, projectName, project, selectedServices,
+            (name, token) => EnsureNetworkAsync(client, name, projectName, token), ct);
+
+    internal static async Task EnsureInfrastructureAsync(IVolumeOperations volumes, string projectName,
+        ComposeProject project, IEnumerable<ServiceDefinition> selectedServices,
+        Func<string, CancellationToken, Task> ensureNetwork, CancellationToken ct)
     {
+        var services = selectedServices.ToList();
+        var managed = ProjectVolumes(project, services).ToList();
+        var reserved = ExternalVolumes.ReservedNames(project);
+        if (managed.Any(volume => reserved.Contains(GetVolumeName(projectName, volume.Name))))
+            throw new InvalidOperationException("A project volume name conflicts with an external volume.");
+        await ExternalVolumes.InspectAsync(volumes, projectName, project, services, ct);
+
         // Even a project that declares no networks gets a "default" so services always have a network.
         var networks = project.Networks.Count > 0 ? project.Networks : (IReadOnlyList<string>)["default"];
         // Networks are ensured first, then named volumes; both creates are idempotent.
         foreach (var network in networks)
-            await EnsureNetworkAsync(client, GetNetworkName(projectName, network), projectName, ct);
+            await ensureNetwork(GetNetworkName(projectName, network), ct);
 
-        foreach (var volume in ProjectVolumes(project, selectedServices))
+        foreach (var volume in managed)
         {
             var request = BuildVolumeCreateParameters(projectName, volume);
             // Docker may return an existing volume without applying any creation options.
-            var actual = await client.Volumes.CreateAsync(request, ct);
+            var actual = await volumes.CreateAsync(request, ct);
             ValidateProjectVolume(request, actual);
         }
     }
@@ -72,8 +85,9 @@ internal sealed class NetworkManager
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var volume in project.VolumeDefinitions.Values)
         {
+            // A declared external key must not come back as an implicit managed volume.
             names.Add(volume.Name);
-            yield return volume;
+            if (!volume.External) yield return volume;
         }
         foreach (var mount in selectedServices.SelectMany(service => service.Mounts))
         {
@@ -84,6 +98,8 @@ internal sealed class NetworkManager
 
     internal static VolumesCreateParameters BuildVolumeCreateParameters(string projectName, ComposeVolume volume)
     {
+        if (volume.External)
+            throw new InvalidOperationException("External volumes cannot be created by the project.");
         var labels = volume.Labels?.ToDictionary() ?? new Dictionary<string, string>();
         labels[ComposeConstants.ProjectLabel] = projectName;
         return new VolumesCreateParameters
@@ -104,22 +120,28 @@ internal sealed class NetworkManager
             throw new InvalidOperationException("Existing volume ownership or settings do not match the project declaration.");
     }
 
-    public async Task CleanupVolumesAsync(DockerClient client, string projectName, CancellationToken ct)
+    public async Task CleanupVolumesAsync(IVolumeOperations operations, string projectName,
+        ComposeProject? project, CancellationToken ct)
     {
-        // Label filter keeps cleanup on project-owned volumes only.
-        var volumes = await client.Volumes.ListAsync(new VolumesListParameters
+        // A declaration can change to external after creation. Even a stale
+        // project label must not override a current external declaration.
+        var reserved = ExternalVolumes.ReservedNames(project);
+        var volumes = await operations.ListAsync(new VolumesListParameters
         {
             Filters = LabelHelper.ProjectLabelFilter(projectName)
         }, ct);
 
         foreach (var volume in volumes.Volumes ?? [])
         {
-            try { await client.Volumes.RemoveAsync(volume.Name, force: true, ct); }
+            if (string.IsNullOrEmpty(volume.Name) || reserved.Contains(volume.Name) ||
+                volume.Labels?.TryGetValue(ComposeConstants.ProjectLabel, out var owner) != true || owner != projectName)
+                continue;
+            try { await operations.RemoveAsync(volume.Name, force: true, ct); }
             catch (DockerApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { }
         }
     }
 
-    // Names are project-prefixed (including "default") so two projects never share a network or volume.
+    // Names are project-prefixed (including "default") for project-managed resources only.
     public static string GetNetworkName(string projectName, string network)
         => network.Equals("default", StringComparison.OrdinalIgnoreCase)
             ? $"{projectName}_default"

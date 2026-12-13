@@ -11,7 +11,9 @@ namespace ComposeSharp.Api;
 /// <summary>Options for taking a project down.</summary>
 public sealed record ComposeDownOptions
 {
-    /// <summary>Also remove project-labeled named volumes during a full teardown. Does not remove anonymous volumes.</summary>
+    /// <summary>Also remove project-labeled named volumes during a full teardown.</summary>
+    /// <remarks>Anonymous volumes and declared external volumes are retained. Without a Compose file,
+    /// only labels are available; keep the file present when relying on its external declarations.</remarks>
     public bool RemoveVolumes { get; init; }
 
     /// <summary>Also remove containers of services that no longer exist in the Compose file.</summary>

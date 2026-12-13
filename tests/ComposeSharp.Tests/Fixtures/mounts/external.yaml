@@ -1,0 +1,16 @@
+services:
+  app:
+    image: example
+    volumes:
+      - shared:/data:ro
+      - { type: volume, source: mirror, target: /mirror, volume: { nocopy: true } }
+      - raw:/raw
+      - cache:/cache
+      - implicit:/other
+      - /anonymous
+volumes:
+  shared: { external: true, name: common.data }
+  mirror: { external: true, name: common.data }
+  raw: { external: true }
+  unused: { external: true, name: another-store }
+  cache: { driver: local }

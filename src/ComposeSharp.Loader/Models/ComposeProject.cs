@@ -19,7 +19,7 @@ public sealed record ComposeProject(
     IReadOnlyList<string> Configs,
     IReadOnlyDictionary<string, string> Extensions)
 {
-    /// <summary>Project-managed volume settings keyed by the declared volume name.</summary>
+    /// <summary>Managed and external volume settings keyed by the logical volume name.</summary>
     public IReadOnlyDictionary<string, ComposeVolume> VolumeDefinitions { get; init; } =
         new Dictionary<string, ComposeVolume>(StringComparer.Ordinal);
 

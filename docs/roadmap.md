@@ -55,7 +55,7 @@ Reimplement every Docker Compose CLI UX feature. The public SDK should prioritiz
 
 An [offline planner](compose-field-matrix.md#service-reconciliation-planned) compares replica snapshots for one service. `UpAsync` still recreates regular service containers; executing a configuration-aware plan remains [#20](https://github.com/GaTTGeng/ComposeSharp/issues/20) work.
 
-Service mounts now use typed Docker requests and project-labeled named volumes. External ownership and custom resource names remain unsupported. Broader cleanup reporting and orphan policies are tracked by [#21](https://github.com/GaTTGeng/ComposeSharp/issues/21).
+Service mounts now use typed Docker requests and project-labeled named volumes. Pre-existing external volumes support optional unprefixed names. Custom names for managed volumes and atomic attachment across concurrent external removal are not supported. Broader cleanup reporting and orphan policies are tracked by [#21](https://github.com/GaTTGeng/ComposeSharp/issues/21).
 
 Dependency-aware startup retains short and long `depends_on` syntax, waits for running, healthy or successfully completed replicas and supports optional edges. Teardown reverses the selected graph. Restart propagation covers explicit `RestartAsync` calls, not runtime restarts or service recreation. See [dependency behavior](compose-field-matrix.md#dependency-behavior). Reporting and recovery after partial startup remain separate [#21](https://github.com/GaTTGeng/ComposeSharp/issues/21) work.
 

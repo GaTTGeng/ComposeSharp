@@ -31,17 +31,20 @@ public interface IComposeService
     /// Cycles and missing or inactive required dependencies fail before resource creation.
     /// Optional dependency unavailability or timeout produces a warning instead of blocking startup.
     /// Cancellation and unexpected Docker errors still propagate.
+    /// External volumes are inspected before provisioning and again before container creation.
+    /// Their owner must keep them present: Docker cannot check and attach atomically.
     /// Explicit <c>Scale</c> counts take precedence over <c>deploy.replicas</c>.
     /// A published range for one target port is rejected before resource creation on Windows daemons.
     /// </remarks>
     Task UpAsync(ComposeProjectContext context, ComposeUpOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Stops and removes the project's containers, and its networks when the whole project is taken down.</summary>
-    /// <remarks>With a Compose file, teardown reverses dependency order without expanding the selection. An empty service list selects nothing.</remarks>
+    /// <remarks>With a Compose file, teardown reverses dependency order without expanding the selection
+    /// and retains declared external volumes. An empty service list selects nothing.</remarks>
     Task DownAsync(ComposeProjectContext context, ComposeDownOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Creates containers (and required infrastructure) for the project's services in dependency order.</summary>
-    /// <remarks>Creates and starts services using the dependency conditions of <see cref="UpAsync"/>.
+    /// <remarks>Creates and starts services using the dependency conditions and external volume checks of <see cref="UpAsync"/>.
     /// A published range for one target port is rejected before resource creation on Windows daemons.</remarks>
     Task CreateAsync(ComposeProjectContext context, ComposeCreateOptions? options = null, CancellationToken cancellationToken = default);
 
@@ -68,7 +71,8 @@ public interface IComposeService
     Task KillAsync(ComposeProjectContext context, ComposeKillOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Runs a one-off container for a service and returns its container ID.</summary>
-    /// <remarks>The one-off container carries the project's ownership labels. A published range for one target port is rejected before resource creation on Windows daemons.</remarks>
+    /// <remarks>The one-off container carries the project's ownership labels.
+    /// External volumes require the same checks as <see cref="UpAsync"/>. A published range for one target port is rejected before resource creation on Windows daemons.</remarks>
     Task<string> RunAsync(ComposeProjectContext context, string serviceName, ComposeRunOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Removes containers of the project's services.</summary>
@@ -137,7 +141,8 @@ public interface IComposeService
     IAsyncEnumerable<ComposeEvent> EventsAsync(ComposeProjectContext context, ComposeEventsOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Adjusts replica counts per service and reports the resulting service status.</summary>
-    /// <remarks>A published range for one target port is rejected before resource creation on Windows daemons.</remarks>
+    /// <remarks>External volumes require the same checks as <see cref="UpAsync"/>.
+    /// A published range for one target port is rejected before resource creation on Windows daemons.</remarks>
     Task<IReadOnlyList<ServiceStatus>> ScaleAsync(ComposeProjectContext context, ComposeScaleOptions options, CancellationToken cancellationToken = default);
 
     /// <summary>Waits for the project's containers to exit and collects their exit codes.</summary>

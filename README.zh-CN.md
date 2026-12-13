@@ -53,15 +53,21 @@ services:
     image: alpine
     volumes:
       - ./config:/config:ro
+      - shared:/shared:ro
       - { type: volume, source: data, target: /data, volume: { nocopy: true } }
       - /anonymous
       - { type: tmpfs, target: /scratch, tmpfs: { size: 1048576 } }
 volumes:
+  shared: { external: true, name: existing-data }
   data:
     driver: local
 ```
 
-`ComposeProject.VolumeDefinitions` 保留卷驱动、映射格式的 `driver_opts` 和标签。命名卷（包括隐式声明的卷）使用项目前缀和归属标签。完整执行 `DownAsync` 时默认保留命名卷，设置 `RemoveVolumes = true` 后才移除。要删除仍挂载的匿名卷，请在关闭项目之前调用 `RemoveAsync` 并设置 `Volumes = true`。外部卷、自定义卷名、不支持的选项和无效路径在两种模式下都会触发 `ComposeValidationException`。支持范围见[字段矩阵](docs/compose-field-matrix.md)。
+`ComposeProject.VolumeDefinitions` 保留卷驱动、映射格式的 `driver_opts` 和标签。项目管理的卷（包括隐式声明的卷）使用项目前缀和归属标签。完整执行 `DownAsync` 时默认保留命名卷，设置 `RemoveVolumes = true` 后才移除。要删除仍挂载的匿名卷，请在关闭项目之前调用 `RemoveAsync` 并设置 `Volumes = true`。项目管理卷的自定义名称、不支持的选项和无效路径在两种模式下都会触发 `ComposeValidationException`。支持范围见[字段矩阵](docs/compose-field-matrix.md)。
+
+使用 `external: true` 时，卷的所有者须提前提供已有的 Docker 卷。ComposeSharp 原样使用 `name`（省略时使用声明键），不加项目前缀。仅外部卷支持 `name`，且不能配置驱动、驱动选项或标签。创建基础设施前会检查选中服务引用的外部卷，每次创建容器前还会复查。请在启动和使用期间保持卷存在：Docker 无法原子地完成检查与挂载；若所有者在两次调用之间移除卷，Docker 可能创建同名替代卷。
+
+ComposeSharp 不会向 Docker 发送针对外部卷的创建或移除请求。关闭项目时请保留 Compose 文件，即使设置 `RemoveVolumes = true`，声明为外部卷的资源也会保留。缺少文件时只能依据项目标签判断归属。请勿将使用方的项目标签赋予外部卷，也不要与项目管理卷重名。外部卷并不自动只读，请按需设置 `read_only` 和 `volume.nocopy`。
 
 ### Loader 诊断
 

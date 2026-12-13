@@ -149,7 +149,7 @@ public sealed class MountMappingTests : IDisposable
 
     [Theory]
     [InlineData("driver_opts: private-value", "driver_opts")]
-    [InlineData("external: true", "external")]
+    [InlineData("external: null", "external")]
     [InlineData("name: private-value", "name")]
     [InlineData("driver_opts: {password: [private-value]}", "driver_opts.password")]
     [InlineData("labels: {com.docker.compose.project: private-value}", "labels")]

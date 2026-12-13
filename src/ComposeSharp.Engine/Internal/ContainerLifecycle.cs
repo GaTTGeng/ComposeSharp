@@ -26,6 +26,9 @@ internal sealed class ContainerLifecycle
     {
         var labels = _labels.CreateServiceLabels(projectName, service, index, oneOff);
         var parameters = BuildCreateParameters(projectName, project, service, name, labels);
+        // Startup may have waited on a pull or dependency. Recheck just before
+        // attachment; Docker offers no atomic inspect-and-mount operation.
+        await ExternalVolumes.InspectAsync(client.Volumes, projectName, project, [service], ct);
         var response = await client.Containers.CreateContainerAsync(parameters, ct);
         await client.Containers.StartContainerAsync(response.ID, new ContainerStartParameters(), ct);
         return response.ID;
@@ -390,7 +393,7 @@ internal sealed class ContainerLifecycle
         // the primary network, and the device/capability/resource flags from the service definition.
         return new HostConfig
         {
-            Mounts = service.Mounts.Select(mount => BuildMount(projectName, mount)).ToList(),
+            Mounts = service.Mounts.Select(mount => BuildMount(projectName, project, mount)).ToList(),
             PortBindings = BuildPortBindings(service.Ports),
             RestartPolicy = BuildRestartPolicy(service.Restart),
             ExtraHosts = service.ExtraHosts.ToList(),
@@ -468,11 +471,11 @@ internal sealed class ContainerLifecycle
         };
     }
 
-    private static Mount BuildMount(string projectName, ComposeMount mount) => new()
+    private static Mount BuildMount(string projectName, ComposeProject project, ComposeMount mount) => new()
     {
         Type = mount.Type.ToString().ToLowerInvariant(),
         Source = mount.Type == ComposeMountType.Volume && mount.Source is { } volume
-            ? NetworkManager.GetVolumeName(projectName, volume)
+            ? ExternalVolumes.Resolve(project, volume) ?? NetworkManager.GetVolumeName(projectName, volume)
             : mount.Source,
         Target = mount.Target,
         ReadOnly = mount.ReadOnly,
