@@ -201,10 +201,7 @@ public sealed class ComposeService : IComposeService
 
             for (var i = 1; i <= replicas; i++)
             {
-                // See ContainerLifecycle.ReconcileServiceAsync: single replicas may use container_name.
-                var name = replicas == 1 && !string.IsNullOrWhiteSpace(service.ContainerName)
-                    ? service.ContainerName!
-                    : $"{context.ProjectName}-{service.Name}-{i}";
+                var name = ContainerLifecycle.ReplicaName(context.ProjectName, service, replicas, i);
                 // Create without pulling; image pulls are PullAsync/UpAsync's concern.
                 await _containers.CreateAndStartAsync(client, context.ProjectName, project, service, name, i, false, cancellationToken);
             }

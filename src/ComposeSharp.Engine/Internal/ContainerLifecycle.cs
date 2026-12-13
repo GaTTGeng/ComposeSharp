@@ -25,6 +25,16 @@ internal sealed class ContainerLifecycle
         string name, int index, bool oneOff, CancellationToken ct)
     {
         var labels = _labels.CreateServiceLabels(projectName, service, index, oneOff);
+        var parameters = BuildCreateParameters(projectName, project, service, name, labels);
+        var response = await client.Containers.CreateContainerAsync(parameters, ct);
+        await client.Containers.StartContainerAsync(response.ID, new ContainerStartParameters(), ct);
+        return response.ID;
+    }
+
+    internal static CreateContainerParameters BuildCreateParameters(
+        string projectName, ComposeProject project, ServiceDefinition service,
+        string name, IDictionary<string, string> labels)
+    {
         // Host-side mounts, port bindings, and network attachment are assembled first.
         var hostConfig = BuildHostConfig(projectName, project, service);
 
@@ -52,10 +62,13 @@ internal sealed class ContainerLifecycle
         if (service.Init == true)
             parameters.HostConfig.Init = true;
 
-        var response = await client.Containers.CreateContainerAsync(parameters, ct);
-        await client.Containers.StartContainerAsync(response.ID, new ContainerStartParameters(), ct);
-        return response.ID;
+        return parameters;
     }
+
+    internal static string ReplicaName(string projectName, ServiceDefinition service, int replicas, int index)
+        => replicas == 1 && !string.IsNullOrWhiteSpace(service.ContainerName)
+            ? service.ContainerName
+            : $"{projectName}-{service.Name}-{index}";
 
     /// <summary>
     /// Brings one service to the desired replica count and yields human-readable progress lines.
@@ -94,9 +107,7 @@ internal sealed class ContainerLifecycle
         {
             // A single replica may honor the service's container_name; scaled services always use
             // the project-service-index pattern so each replica gets a stable unique name.
-            var name = replicas == 1 && !string.IsNullOrWhiteSpace(service.ContainerName)
-                ? service.ContainerName!
-                : $"{projectName}-{service.Name}-{i}";
+            var name = ReplicaName(projectName, service, replicas, i);
             var id = await CreateAndStartAsync(client, projectName, project, service, name, i, false, ct);
             yield return $"Started {name} ({id[..12]})";
         }

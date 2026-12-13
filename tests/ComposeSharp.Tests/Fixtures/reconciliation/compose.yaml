@@ -1,0 +1,36 @@
+services:
+  app:
+    image: example/app:dev
+    build: .
+    command: ["serve", "--debug"]
+    entrypoint: ["/app"]
+    environment:
+      ZONE: test
+      TOKEN: example-placeholder
+    labels:
+      example.zone: test
+      example.app: demo
+    healthcheck:
+      test: ["CMD", "/check"]
+      interval: 5s
+    ports:
+      - "127.0.0.1:8080:80"
+      - "127.0.0.1:8081:80"
+      - "53/udp"
+    volumes:
+      - "cache:/cache:ro"
+      - "/scratch:rw"
+    networks: [front]
+    depends_on:
+      db: {condition: service_healthy, restart: true}
+    init: true
+    restart: on-failure:3
+    deploy: {replicas: 2}
+  db:
+    image: example/db
+    healthcheck: {test: ["CMD", "/check"]}
+    networks: [front]
+networks:
+  front:
+volumes:
+  cache:
