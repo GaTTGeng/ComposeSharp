@@ -15,8 +15,7 @@ internal static class ServiceFingerprint
     {
         if (key.Length < 32)
             throw new ArgumentException("A fingerprint key of at least 32 bytes is required.", nameof(key));
-        if (imageId is not { Length: 71 } || !imageId.StartsWith("sha256:", StringComparison.Ordinal) ||
-            imageId.AsSpan(7).ContainsAnyExcept("0123456789abcdef"))
+        if (!IsResolvedImageId(imageId))
             throw new ArgumentException("A resolved SHA-256 image ID is required.", nameof(imageId));
 
         if (string.IsNullOrWhiteSpace(service.Image))
@@ -72,6 +71,14 @@ internal static class ServiceFingerprint
             CryptographicOperations.ZeroMemory(input);
         }
     }
+
+    internal static bool IsResolvedImageId(string? imageId) =>
+        imageId is { Length: 71 } && imageId.StartsWith("sha256:", StringComparison.Ordinal) &&
+        !imageId.AsSpan(7).ContainsAnyExcept("0123456789abcdef");
+
+    internal static bool IsCurrentFormat(string? hash) =>
+        hash is { Length: 67 } && hash.StartsWith("v1:", StringComparison.Ordinal) &&
+        !hash.AsSpan(3).ContainsAnyExcept("0123456789ABCDEF");
 
     private static string VariableName(string assignment)
     {

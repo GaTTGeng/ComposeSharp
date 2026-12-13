@@ -53,7 +53,7 @@ Reimplement every Docker Compose CLI UX feature. The public SDK should prioritiz
 
 **Goal:** Make repeated project reconciliation safe enough for applications that manage more than one development lifecycle.
 
-An [offline planner](compose-field-matrix.md#service-reconciliation-planned) compares replica snapshots for one service. `UpAsync` still recreates regular service containers; executing a configuration-aware plan remains [#20](https://github.com/GaTTGeng/ComposeSharp/issues/20) work.
+An [offline planner](compose-field-matrix.md#service-reconciliation-planned) compares replica snapshots across the selected startup graph and distinguishes conditional restart hints from recreation. `UpAsync` still recreates regular service containers; executing a configuration-aware plan remains [#20](https://github.com/GaTTGeng/ComposeSharp/issues/20) work.
 
 Service mounts now use typed Docker requests and project-labeled named volumes. [Multi-file loading](merge-semantics.md#volume-list-examples) matches supported service mounts by container target, including repeats within a single list. Pre-existing external volumes support optional unprefixed names. Custom names for managed volumes and atomic attachment across concurrent external removal are not supported. Broader cleanup reporting and orphan policies are tracked by [#21](https://github.com/GaTTGeng/ComposeSharp/issues/21).
 
