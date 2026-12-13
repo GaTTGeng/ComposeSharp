@@ -18,6 +18,41 @@ public sealed class MountMappingTests : IDisposable
         SocketPath = "unix:///missing-compose-test.sock"
     };
 
+    [Theory]
+    [InlineData("/data", "ro", true)]
+    [InlineData("/data", "rw", false)]
+    [InlineData(@"C:\data", "ro", true)]
+    [InlineData(@"C:\data", "rw", false)]
+    public void Load_AnonymousVolumeWithAccessModeKeepsNullSource(string target, string mode, bool readOnly)
+    {
+        File.WriteAllText(Path.Combine(_directory, "compose.yaml"),
+            $"services:\n  app:\n    image: app\n    volumes: ['{target}:{mode}']\n");
+        var project = new ComposeFileLoader().Load(_directory, "compose.yaml");
+        var service = Assert.Single(project.Services);
+        var mount = Assert.Single(ContainerLifecycle.BuildHostConfig("sample", project, service).Mounts);
+        Assert.Equal("volume", mount.Type);
+        Assert.Null(mount.Source);
+        Assert.Equal(target, mount.Target);
+        Assert.Equal(readOnly, mount.ReadOnly);
+        Assert.Empty(NetworkManager.ProjectVolumes(project, project.Services));
+    }
+
+    [Theory]
+    [InlineData("old:/data", "/data:ro", true)]
+    [InlineData("/data:ro", "/data:rw", false)]
+    public void LoadMerged_AnonymousVolumeModeIsNotPartOfTheTarget(string original, string replacement, bool readOnly)
+    {
+        File.WriteAllText(Path.Combine(_directory, "compose.yaml"),
+            $"services:\n  app:\n    image: app\n    volumes: ['{original}']\n");
+        File.WriteAllText(Path.Combine(_directory, "override.yaml"),
+            $"services:\n  app:\n    volumes: ['{replacement}']\n");
+        var project = new ComposeFileLoader().LoadMerged(_directory, ["compose.yaml", "override.yaml"]);
+        var mount = Assert.Single(Assert.Single(project.Services).Mounts);
+        Assert.Null(mount.Source);
+        Assert.Equal("/data", mount.Target);
+        Assert.Equal(readOnly, mount.ReadOnly);
+    }
+
     [Fact]
     public void LoadMerged_MapsMountsAndVolumeOptionsToExactDockerRequests()
     {

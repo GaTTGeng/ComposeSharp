@@ -106,6 +106,10 @@ public sealed partial class ComposeFileLoader
 
         if (separator < 0) return (null, text, null);
         var target = text[(separator + 1)..];
+        // In /data:ro the only separator introduces a mode, not a source.
+        // Keep this split shared with target-based overlay matching.
+        if (target is "ro" or "rw" && IsMountTarget(text[..separator]))
+            return (null, text[..separator], target);
         var mode = target.IndexOf(':', HasDrivePrefix(target) ? 2 : 0);
         return mode < 0
             ? (text[..separator], target, null)
