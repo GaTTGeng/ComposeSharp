@@ -23,7 +23,9 @@ internal static class ComposeConfigRenderer
         };
 
         AddNames(root, "networks", project.Networks);
-        AddNames(root, "volumes", project.Volumes);
+        if (project.VolumeDefinitions.Count > 0)
+            root["volumes"] = project.VolumeDefinitions.Values.OrderBy(volume => volume.Name, StringComparer.Ordinal)
+                .ToDictionary(volume => volume.Name, volume => (object?)RenderVolume(volume), StringComparer.Ordinal);
         AddNames(root, "secrets", project.Secrets);
         AddNames(root, "configs", project.Configs);
         foreach (var extension in project.Extensions.OrderBy(pair => pair.Key, StringComparer.Ordinal))
@@ -35,6 +37,37 @@ internal static class ComposeConfigRenderer
         var yaml = new SerializerBuilder().Build().Serialize(EscapeInterpolation(root));
         cancellationToken.ThrowIfCancellationRequested();
         return yaml;
+    }
+
+    private static Dictionary<string, object?> RenderVolume(ComposeVolume volume)
+    {
+        var result = new Dictionary<string, object?>();
+        Add(result, "driver", volume.Driver);
+        AddMap(result, "driver_opts", volume.DriverOpts);
+        AddMap(result, "labels", volume.Labels);
+        return result;
+    }
+
+    private static Dictionary<string, object?> RenderMount(ComposeMount mount)
+    {
+        var result = new Dictionary<string, object?>
+        {
+            ["type"] = mount.Type.ToString().ToLowerInvariant(),
+            ["target"] = mount.Target
+        };
+        Add(result, "source", mount.Source);
+        AddTrue(result, "read_only", mount.ReadOnly);
+        if (mount.Type == ComposeMountType.Bind)
+        {
+            var bind = new Dictionary<string, object?> { ["create_host_path"] = false };
+            Add(bind, "propagation", mount.BindPropagation);
+            result["bind"] = bind;
+        }
+        if (mount.VolumeNoCopy)
+            result["volume"] = new Dictionary<string, object?> { ["nocopy"] = true };
+        if (mount.TmpfsSizeBytes is { } size)
+            result["tmpfs"] = new Dictionary<string, object?> { ["size"] = size };
+        return result;
     }
 
     private static Dictionary<string, object?> RenderService(ServiceDefinition service, CancellationToken cancellationToken)
@@ -63,7 +96,8 @@ internal static class ComposeConfigRenderer
                 Add(mapping, "name", port.Name);
                 return mapping;
             }).ToArray();
-        AddList(result, "volumes", service.Volumes);
+        if (service.Mounts.Count > 0)
+            result["volumes"] = service.Mounts.Select(RenderMount).ToArray();
         Add(result, "restart", service.Restart);
         if (service.Healthcheck is { } healthcheck)
             result["healthcheck"] = RenderHealthcheck(healthcheck);

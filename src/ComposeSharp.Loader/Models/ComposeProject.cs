@@ -5,7 +5,7 @@ namespace ComposeSharp.Loader.Models;
 /// </summary>
 /// <param name="WorkingDirectory">Directory of the primary Compose file; all relative paths resolve from here.</param>
 /// <param name="Services">Service definitions in document order.</param>
-/// <param name="Volumes">Top-level volume names only; driver options and external flags are not modeled.</param>
+/// <param name="Volumes">Declared volume names. See <see cref="VolumeDefinitions"/> for their settings.</param>
 /// <param name="Networks">Top-level network names only; driver, IPAM, and external flags are not modeled.</param>
 /// <param name="Secrets">Top-level secret names; parsed for inspection but not provisioned.</param>
 /// <param name="Configs">Top-level config names; parsed for inspection but not provisioned.</param>
@@ -19,6 +19,10 @@ public sealed record ComposeProject(
     IReadOnlyList<string> Configs,
     IReadOnlyDictionary<string, string> Extensions)
 {
+    /// <summary>Project-managed volume settings keyed by the declared volume name.</summary>
+    public IReadOnlyDictionary<string, ComposeVolume> VolumeDefinitions { get; init; } =
+        new Dictionary<string, ComposeVolume>(StringComparer.Ordinal);
+
     /// <summary>Unsupported or partially supported fields found in the loaded Compose document.</summary>
     public IReadOnlyList<ComposeProjectDiagnostic> Diagnostics { get; init; } = [];
 

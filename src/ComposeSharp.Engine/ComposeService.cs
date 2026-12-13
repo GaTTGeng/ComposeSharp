@@ -87,7 +87,8 @@ public sealed class ComposeService : IComposeService
         var servicesByName = project.Services.ToDictionary(service => service.Name, StringComparer.OrdinalIgnoreCase);
         var dependencyTimeout = GetDependencyWaitTimeout(options?.DependencyWaitTimeoutSeconds);
         await ValidatePublishedPortRangesAsync(client, project, targetServices.Select(service => service.Name), cancellationToken);
-        await _networks.EnsureProjectInfrastructureAsync(client, context.ProjectName, project, cancellationToken);
+        await _networks.EnsureProjectInfrastructureAsync(client, context.ProjectName, project,
+            targetServices, cancellationToken);
 
         foreach (var service in targetServices)
         {
@@ -168,7 +169,8 @@ public sealed class ComposeService : IComposeService
         var servicesByName = project.Services.ToDictionary(service => service.Name, StringComparer.OrdinalIgnoreCase);
         var dependencyTimeout = GetDependencyWaitTimeout(options?.DependencyWaitTimeoutSeconds);
         await ValidatePublishedPortRangesAsync(client, project, targetServices.Select(service => service.Name), cancellationToken);
-        await _networks.EnsureProjectInfrastructureAsync(client, context.ProjectName, project, cancellationToken);
+        await _networks.EnsureProjectInfrastructureAsync(client, context.ProjectName, project,
+            targetServices, cancellationToken);
         foreach (var service in targetServices)
         {
             await WaitForDependenciesAsync(client, context.ProjectName, service, servicesByName, dependencyTimeout, cancellationToken);
@@ -307,7 +309,8 @@ public sealed class ComposeService : IComposeService
         // One-off containers still need the project networks/volumes in place.
         using var client = _clientFactory.CreateClient(context.SocketPath);
         await ValidatePublishedPortRangesAsync(client, project, [service.Name], cancellationToken);
-        await _networks.EnsureProjectInfrastructureAsync(client, context.ProjectName, project, cancellationToken);
+        await _networks.EnsureProjectInfrastructureAsync(client, context.ProjectName, project,
+            [service], cancellationToken);
 
         // Unique default name plus replica index 0 and the one-off label keep reconciliation from adopting this container.
         var name = options?.Name ?? $"{context.ProjectName}-{serviceName}-run-{Guid.NewGuid().ToString()[..8]}";
@@ -688,8 +691,8 @@ public sealed class ComposeService : IComposeService
             var declaredNetworks = project.Networks.Count > 0 ? project.Networks : (IReadOnlyList<string>)["default"];
             foreach (var network in declaredNetworks)
                 networks.Add(NetworkManager.GetNetworkName(context.ProjectName, network));
-            foreach (var volume in project.Volumes)
-                volumes.Add(NetworkManager.GetVolumeName(context.ProjectName, volume));
+            foreach (var volume in NetworkManager.ProjectVolumes(project, project.Services))
+                volumes.Add(NetworkManager.GetVolumeName(context.ProjectName, volume.Name));
         }
         catch (FileNotFoundException) when (context.Profiles is not { Count: > 0 })
         {
@@ -727,7 +730,8 @@ public sealed class ComposeService : IComposeService
         var project = LoadProjectInternal(context);
         using var client = _clientFactory.CreateClient(context.SocketPath);
         await ValidatePublishedPortRangesAsync(client, project, options.Services.Keys, cancellationToken);
-        await _networks.EnsureProjectInfrastructureAsync(client, context.ProjectName, project, cancellationToken);
+        await _networks.EnsureProjectInfrastructureAsync(client, context.ProjectName, project,
+            project.Services.Where(service => options.Services.ContainsKey(service.Name)), cancellationToken);
 
         // For each requested service, reconcile toward the new replica count and report desired vs running.
         var result = new List<ServiceStatus>();
@@ -868,7 +872,7 @@ public sealed class ComposeService : IComposeService
     /// <summary>Renders the selected services as normalized YAML alongside the project summary.</summary>
     /// <remarks>
     /// Generates an in-memory snapshot of fields retained by the loader, including resolved service
-    /// environment values. Unmodeled source fields and resource options cannot be reconstructed.
+    /// environment values and volume options. Unmodeled source fields cannot be reconstructed.
     /// Does not inspect Docker resources or write files.
     /// </remarks>
     public Task<ComposeProjectConfig> GenerateAsync(ComposeProjectContext context, ComposeGenerateOptions? options = null, CancellationToken cancellationToken = default)

@@ -14,6 +14,8 @@ This is an incremental Compose merge implementation, not full Compose Specificat
 | `ports` service lists | Target ranges are expanded before merging. Entries with the same normalized host IP, published port, target and protocol replace the earlier entry, including equivalent short and long forms; distinct entries are appended. Matching entries replace as a whole rather than merging their attributes. Diagnostic indices refer to the expanded merged list. |
 | `command`, `entrypoint`, and `healthcheck.test` | The later list replaces the earlier list. |
 
+A service volume replaces the entire earlier mount at that target, even across short and long syntax. Relative bind sources introduced by an overlay resolve against the first file, not the overlay. Drive colons are preserved on either side of the separator. Use long syntax for ambiguous Windows paths: `a:/data` means volume `a` mounted at `/data`, while `C:\data` alone is an anonymous volume target.
+
 Top-level `volumes`, `networks`, `secrets`, and `configs` are mappings, so resource names are accumulated and matching definitions merge recursively.
 
 Compose merge tags such as `!reset` and `!override` are not supported. The loader rejects a file containing a YAML tag with an error that names that source file instead of silently applying a different interpretation. `extends`, `include`, and other Compose constructs retain their existing loader support status; this document only defines multi-file overlays.

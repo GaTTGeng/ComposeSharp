@@ -19,7 +19,7 @@ namespace ComposeSharp.Loader;
 /// Parsing works on plain YAML mappings so diagnostics can carry source-file provenance;
 /// unsupported Compose constructs are retained where modeled and rejected only when unsafe to guess.
 /// </summary>
-public sealed class ComposeFileLoader
+public sealed partial class ComposeFileLoader
 {
     /// <summary>
     /// Loads one Compose file, resolving default file names when the given name does not exist.
@@ -201,7 +201,7 @@ public sealed class ComposeFileLoader
 
     /// <summary>
     /// Validates the merged document and maps it onto the typed project model.
-    /// Top-level volumes/networks/secrets/configs reduce to name lists; service maps become
+    /// Top-level networks/secrets/configs reduce to name lists; service maps become
     /// <see cref="ServiceDefinition"/> instances.
     /// </summary>
     private ComposeProject ParseProject(
@@ -215,8 +215,7 @@ public sealed class ComposeFileLoader
         var diagnostics = CollectProjectDiagnostics(root, validation);
         var servicesMap = (Dictionary<object, object?>)root["services"]!;
 
-        // Top-level resource maps contribute only their declared names to the project model.
-        var volumes = ParseNameList(root, "volumes");
+        var volumes = ReadVolumeDefinitions(root, validation);
         var networks = ParseNameList(root, "networks");
         var secrets = ParseNameList(root, "secrets");
         var configs = ParseNameList(root, "configs");
@@ -229,11 +228,12 @@ public sealed class ComposeFileLoader
             var serviceName = serviceNameObj.ToString()!;
             var map = (Dictionary<object, object?>)serviceValue!;
 
-            services.Add(ParseService(serviceName, map, composePath));
+            var servicePath = $"services.{serviceName}";
+            var serviceContext = validation.ForService(serviceName, servicePath, AppendPathSegment("services", serviceName));
+            var mounts = ReadMounts(map, servicePath, serviceContext);
+            services.Add(ParseService(serviceName, map, composePath) with { Mounts = mounts });
             if (TryGetValue(map, "ports", out var portsValue) && portsValue is List<object?> ports)
             {
-                var servicePath = $"services.{serviceName}";
-                var serviceContext = validation.ForService(serviceName, servicePath, AppendPathSegment("services", serviceName));
                 for (var index = 0; index < ports.Count; index++)
                 {
                     if (ComposePortParser.Parse(ports[index]).All(port => port.HostPort?.Contains('-') != true)) continue;
@@ -247,12 +247,13 @@ public sealed class ComposeFileLoader
         return new ComposeProject(
             Path.GetDirectoryName(composePath)!,
             services,
-            volumes,
+            volumes.Keys.ToList(),
             networks,
             secrets,
             configs,
             extensions)
         {
+            VolumeDefinitions = volumes,
             Diagnostics = diagnostics,
             PublishedPortRanges = publishedPortRanges
         };
@@ -354,7 +355,6 @@ public sealed class ComposeFileLoader
             AddPartialDiagnostics(service, services, projectNetworks, serviceName, displayPath, serviceContext, diagnostics);
         }
 
-        AddProjectResourceDiagnostics(root, "volumes", context, diagnostics);
         AddProjectResourceDiagnostics(root, "networks", context, diagnostics);
         AddUnappliedProjectResourceDiagnostics(root, "secrets", context, diagnostics);
         AddUnappliedProjectResourceDiagnostics(root, "configs", context, diagnostics);
@@ -532,20 +532,6 @@ public sealed class ComposeFileLoader
                 "partially-supported-field", "Only the first declared network is attached to the service.");
         }
 
-        if (TryGetValue(service, "volumes", out var volumes) && volumes is List<object?> volumeList)
-        {
-            for (var i = 0; i < volumeList.Count; i++)
-            {
-                if (volumeList[i] is Dictionary<object, object?>)
-                    AddDiagnostic(diagnostics, context, $"{servicePath}.volumes[{i}]", serviceName,
-                        "partially-supported-field", "Long-form service volumes are not applied correctly; use short syntax.");
-                else if (volumeList[i] is string volume && volume.Length > 2 &&
-                         char.IsAsciiLetter(volume[0]) && volume[1] == ':' && volume[2] is '\\' or '/' &&
-                         volume.IndexOf(':', 2) >= 0)
-                    AddDiagnostic(diagnostics, context, $"{servicePath}.volumes[{i}]", serviceName,
-                        "partially-supported-field", "Windows drive-letter volume sources are not applied correctly.");
-            }
-        }
         if (networks is Dictionary<object, object?> networkMap)
         {
             if (networkMap.Count > 1)
@@ -1032,7 +1018,8 @@ public sealed class ComposeFileLoader
             throw Validation(context, "services", $"expected a YAML mapping, but found {DescribeNode(servicesValue)}.");
 
         // Top-level resource sections only need to be mappings when present.
-        foreach (var projectMap in new[] { "volumes", "networks", "secrets", "configs" })
+        ValidateMountMap(root, "volumes", "volumes", context);
+        foreach (var projectMap in new[] { "networks", "secrets", "configs" })
             ValidateOptionalMap(root, projectMap, projectMap, context);
 
         foreach (var (nameNode, serviceValue) in services)
@@ -1521,6 +1508,7 @@ public sealed class ComposeFileLoader
             if (item is Dictionary<object, object?> map && TryGetValue(map, "target", out var target))
                 return target?.ToString() ?? text;
 
+            if (leaf == "volumes") return SplitShortMount(text).Target;
             var shortSyntaxTarget = GetShortSyntaxTarget(text);
             if (shortSyntaxTarget is not null)
                 return shortSyntaxTarget;
@@ -1671,7 +1659,7 @@ public sealed class ComposeFileLoader
             Entrypoint: GetStringList(map, "entrypoint"),
             Environment: serviceEnv,
             Ports: ReadPorts(map),
-            Volumes: GetStringList(map, "volumes"),
+            Volumes: map.GetValueOrDefault("volumes") is List<object?> entries ? entries.OfType<string>().ToList() : [],
             Restart: GetString(map, "restart"),
             Healthcheck: ReadHealthcheck(map),
             DependsOn: dependsOnRaw,

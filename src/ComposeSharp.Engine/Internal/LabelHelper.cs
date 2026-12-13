@@ -69,7 +69,7 @@ internal sealed class LabelHelper
 
     private static string CreateConfigHash(ServiceDefinition service)
     {
-        var input = $"{service.Name}|{service.Image}|{string.Join(",", service.Environment)}|{string.Join(",", service.Volumes)}";
+        var input = $"{service.Name}|{service.Image}|{string.Join(",", service.Environment)}|{string.Join(",", service.Mounts)}";
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(input))).ToLowerInvariant();
     }
 }
