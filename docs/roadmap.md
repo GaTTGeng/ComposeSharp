@@ -63,6 +63,8 @@ The field audit reports value-free diagnostics for unknown, unsupported, and par
 
 Port declarations support short and selected long syntax, ranges, dynamic publication and multiple bindings. Multi-file loading resolves duplicate port keys in each document before merging; see [merge semantics](merge-semantics.md). Unsupported port options are rejected before Docker operations; the field matrix documents the binding defaults and remaining limits.
 
+The concrete `ComposeService` offers an [offline teardown preview](compose-field-matrix.md#offline-teardown-preview) from supplied container and volume snapshots. It does not report the results of `DownAsync`.
+
 `ListAsync` derives each stack's status from all project-labeled container states. It reports `running`, `exited`, `partial`, or `unknown`; by default, Docker's non-`All` container listing determines which projects are included, while `All` includes projects with only stopped containers.
 
 ### Exit criteria

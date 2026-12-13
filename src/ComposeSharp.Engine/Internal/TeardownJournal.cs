@@ -54,11 +54,13 @@ internal sealed class TeardownJournal
         _externalVolumes = ExternalVolumes.ReservedNames(project);
     }
 
-    internal void Observe(ContainerListResponse container)
+    internal void Observe(ContainerListResponse container) => ObserveContainer(container.ID, container.Labels);
+
+    internal void ObserveContainer(string? id, IDictionary<string, string>? labels)
     {
-        var service = LabelHelper.GetServiceName(container.Labels);
+        var service = LabelHelper.GetServiceName(labels);
         var selected = _selectedServices is null || (service is not null && _selectedServices.Contains(service));
-        Observe(TeardownResource.Container, container.ID, container.Labels,
+        Observe(TeardownResource.Container, id, labels,
             selected ? RemovalReason.None : RemovalReason.UnselectedService);
     }
 
@@ -66,12 +68,14 @@ internal sealed class TeardownJournal
         Observe(TeardownResource.Network, network.ID, network.Labels,
             _fullProject ? RemovalReason.None : RemovalReason.PartialProject);
 
-    internal void Observe(VolumeResponse volume)
+    internal void Observe(VolumeResponse volume) => ObserveVolume(volume.Name, volume.Labels);
+
+    internal void ObserveVolume(string? name, IDictionary<string, string>? labels)
     {
-        var reason = _externalVolumes.Contains(volume.Name) ? RemovalReason.ExternalVolume
+        var reason = name is not null && _externalVolumes.Contains(name) ? RemovalReason.ExternalVolume
             : !_fullProject ? RemovalReason.PartialProject
             : !_removeVolumes ? RemovalReason.KeepVolumes : RemovalReason.None;
-        Observe(TeardownResource.Volume, volume.Name, volume.Labels, reason);
+        Observe(TeardownResource.Volume, name, labels, reason);
     }
 
     private void Observe(TeardownResource resource, string? id, IDictionary<string, string>? labels, RemovalReason reason)
