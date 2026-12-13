@@ -41,7 +41,7 @@ Loader 会寻找 `docker-compose.yml`、`compose.yml`、`compose.yaml` 或 `dock
 
 `ComposeFileMerger.MergeWithEnv` 会在本次合并中优先使用显式 override，其次才是进程环境和 `.env`。它不会修改进程级环境变量，因此并发合并互相隔离，调用方也无需恢复环境状态。
 
-多文件加载会保留不同的端口绑定，并按规范化后的主机 IP、发布端口、目标端口和协议替换匹配项；具体规则和限制见[合并语义](docs/merge-semantics.md)。
+多文件加载按规范化后的主机 IP、发布端口、目标端口和协议匹配端口绑定。同一绑定以最后一条声明为准，位置取第一次出现的位置，基础文件或后续文件首次引入的列表也遵循此规则。单文件加载仍保留每条声明。具体规则和限制见[合并语义](docs/merge-semantics.md)。
 
 ### 服务挂载
 

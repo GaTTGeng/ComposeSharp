@@ -1,0 +1,9 @@
+services:
+  app:
+    image: example
+    ports:
+      - { target: 80, published: "8080", name: initial }
+      - "127.0.0.1:8081:81"
+      - { target: 80, published: "8080", protocol: tcp, name: final }
+  worker:
+    image: example
