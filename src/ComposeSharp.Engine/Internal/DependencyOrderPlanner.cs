@@ -20,27 +20,7 @@ internal static class DependencyOrderPlanner
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        var byName = new Dictionary<string, ServiceDefinition>(StringComparer.OrdinalIgnoreCase);
-        foreach (var service in services)
-        {
-            if (!byName.TryAdd(service.Name, service))
-                throw new InvalidOperationException($"Service name '{service.Name}' is duplicated (service names are case-insensitive).");
-        }
-
-        var selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (requestedServices is null)
-        {
-            selected.UnionWith(byName.Keys);
-        }
-        else
-        {
-            foreach (var requested in requestedServices)
-            {
-                if (!byName.ContainsKey(requested))
-                    throw new InvalidOperationException($"Requested service '{requested}' does not exist.");
-                selected.Add(requested);
-            }
-        }
+        var selected = ValidateSelection(services, requestedServices, out var byName);
 
         // Expand only the requested closure, so unrelated invalid services do not block a subset operation.
         var pending = new Stack<string>(selected);
@@ -62,8 +42,49 @@ internal static class DependencyOrderPlanner
         return OrderSelected(services.Where(service => selected.Contains(service.Name)).ToList());
     }
 
-    // Explicit targets enable their profiles for their dependency closure, not for
-    // every unrelated service in the same profile.
+    // A lifecycle target is a boundary, not a request to reconcile its dependency
+    // closure. OrderSelected considers only edges between the supplied services.
+    public static IReadOnlyList<ServiceDefinition> PlanLifecycleStartup(
+        ComposeProject project, IReadOnlyList<string>? profiles, IReadOnlyList<string>? requested)
+    {
+        if (requested is null) return PlanStartup(project, profiles, null);
+
+        var eligible = Eligible(project, profiles, requested);
+        var selected = ValidateSelection(eligible, requested, out _);
+        return OrderSelected(eligible.Where(service => selected.Contains(service.Name)).ToList());
+    }
+
+    private static HashSet<string> ValidateSelection(
+        IReadOnlyList<ServiceDefinition> services,
+        IReadOnlyList<string>? requestedServices,
+        out Dictionary<string, ServiceDefinition> byName)
+    {
+        byName = new Dictionary<string, ServiceDefinition>(StringComparer.OrdinalIgnoreCase);
+        foreach (var service in services)
+        {
+            if (!byName.TryAdd(service.Name, service))
+                throw new InvalidOperationException($"Service name '{service.Name}' is duplicated (service names are case-insensitive).");
+        }
+
+        var selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (requestedServices is null)
+        {
+            selected.UnionWith(byName.Keys);
+        }
+        else
+        {
+            foreach (var requested in requestedServices)
+            {
+                if (!byName.ContainsKey(requested))
+                    throw new InvalidOperationException($"Requested service '{requested}' does not exist.");
+                selected.Add(requested);
+            }
+        }
+        return selected;
+    }
+
+    // Offline reconciliation includes the dependency closure. Explicit targets
+    // enable their profiles for that closure only, not for unrelated services.
     public static IReadOnlyList<ServiceDefinition> PlanStartup(
         ComposeProject project, IReadOnlyList<string>? profiles, IReadOnlyList<string>? requested)
         => Plan(Eligible(project, profiles, requested), requested);

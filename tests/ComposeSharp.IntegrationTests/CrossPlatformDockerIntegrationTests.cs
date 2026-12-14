@@ -99,6 +99,56 @@ public class CrossPlatformDockerIntegrationTests
     }
 
     [Fact]
+    public async Task TargetedStartup_LeavesUnselectedDependencyStoppedAndUnchanged()
+    {
+        var env = GetRequiredEnvironmentOrSkip();
+        if (env is null) return;
+        await EnsureImageReadyAsync(env);
+
+        var (context, directory) = CreateTempProject("xp-targeted", $"""
+            services:
+              app:
+                image: {env.Image}
+                command: {env.SleepCommandYaml}
+                depends_on:
+                  database:
+                    condition: service_started
+              database:
+                image: {env.Image}
+                command: {env.SleepCommandYaml}
+            """);
+        var service = new ComposeService();
+        try
+        {
+            await service.UpAsync(context, new ComposeUpOptions { DependencyWaitTimeoutSeconds = 60 });
+            var database = Assert.Single(await service.PsAsync(context), item => item.Service == "database");
+            await service.StopAsync(context, new ComposeStopOptions { TimeoutSeconds = 2 });
+
+            await service.UpAsync(context, new ComposeUpOptions { Services = ["app"], DependencyWaitTimeoutSeconds = 3 });
+            await AssertOnlyAppRunningAsync();
+            await service.StopAsync(context, new ComposeStopOptions { Services = ["app"], TimeoutSeconds = 2 });
+            await service.CreateAsync(context, new ComposeCreateOptions { Services = ["app"], DependencyWaitTimeoutSeconds = 3 });
+            await AssertOnlyAppRunningAsync();
+            await service.StopAsync(context, new ComposeStopOptions { Services = ["app"], TimeoutSeconds = 2 });
+            await service.StartAsync(context, new ComposeStartOptions { Services = ["app"], DependencyWaitTimeoutSeconds = 3 });
+            await AssertOnlyAppRunningAsync();
+
+            async Task AssertOnlyAppRunningAsync()
+            {
+                var containers = await service.PsAsync(context, new ComposePsOptions { All = true });
+                var unchanged = Assert.Single(containers, item => item.Service == "database");
+                Assert.Equal(database.ID, unchanged.ID);
+                Assert.Equal("exited", unchanged.State, ignoreCase: true);
+                Assert.Equal("running", Assert.Single(containers, item => item.Service == "app").State, ignoreCase: true);
+            }
+        }
+        finally
+        {
+            await SafeCleanupAsync(service, context, directory, removeVolumes: true);
+        }
+    }
+
+    [Fact]
     public async Task Labels_AppliesComposeAndCustomLabelsToProjectResources()
     {
         var env = GetRequiredEnvironmentOrSkip();
