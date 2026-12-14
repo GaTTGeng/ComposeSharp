@@ -3,8 +3,8 @@
 namespace ComposeSharp.Api;
 
 /// <summary>
-/// One reported build-context change for a selected service. Changes are reported continuously;
-/// they do not trigger a rebuild or file synchronization by themselves.
+/// One reported build-context change for a selected service. It does not trigger a rebuild
+/// or file synchronization by itself.
 /// </summary>
 public sealed record WatchEvent
 {
@@ -14,7 +14,10 @@ public sealed record WatchEvent
     /// <summary>Recommended response to the change; currently <c>rebuild</c>.</summary>
     public required string Action { get; init; }
 
-    /// <summary>Absolute path of the changed, created, deleted, or renamed build-context entry.</summary>
+    /// <summary>
+    /// Absolute build-context directory by default, or the changed entry's absolute path when
+    /// <see cref="ComposeWatchOptions.Continuous"/> is enabled.
+    /// </summary>
     public required string Path { get; init; }
 }
 // ReSharper restore CheckNamespace

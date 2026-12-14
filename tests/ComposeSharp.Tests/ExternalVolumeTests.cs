@@ -37,7 +37,7 @@ public sealed class ExternalVolumeTests : IDisposable
         {
             WorkingDirectory = Fixture, ComposeFileName = "external.yaml", ProjectName = "sample",
             ValidationMode = ComposeValidationMode.Strict
-        });
+        }, new ComposeGenerateOptions { IncludeRenderedYaml = true });
         File.WriteAllText(Path.Combine(_directory, "compose.yaml"), snapshot.RenderedYaml);
         var reloaded = new ComposeFileLoader().Load(_directory, "compose.yaml");
         Assert.Equal(project.VolumeDefinitions["shared"], reloaded.VolumeDefinitions["shared"]);

@@ -3,9 +3,10 @@
 namespace ComposeSharp.Loader.Models;
 
 /// <summary>
-/// A published port mapping. Target ranges are expanded by the loader; a host port
-/// range on a single target is allocated by Docker. A null host port requests a
-/// dynamically assigned port. An unspecified host IP uses the daemon default.
+/// A container port with optional host publication. A null host port exposes the
+/// target without a host binding. Explicit <c>0</c> requests dynamic publication.
+/// Target ranges expand in the loader. Docker chooses a host port from a range
+/// for one target. Published ports without a host IP use the daemon default.
 /// </summary>
 public sealed record ComposePort(string? HostPort, string ContainerPort, string Protocol = "tcp")
 {

@@ -183,7 +183,8 @@ public sealed class MountMappingTests : IDisposable
         var fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "mounts");
         var loader = new ComposeFileLoader();
         var original = loader.Load(fixture, "compose.yaml");
-        var rendered = await new ComposeService().GenerateAsync(Context with { WorkingDirectory = fixture });
+        var rendered = await new ComposeService().GenerateAsync(Context with { WorkingDirectory = fixture },
+            new ComposeGenerateOptions { IncludeRenderedYaml = true });
         File.WriteAllText(Path.Combine(_directory, "compose.yaml"), rendered.RenderedYaml);
         var reloaded = loader.Load(_directory, "compose.yaml");
         Assert.Equal(original.Services[0].Mounts, reloaded.Services[0].Mounts);

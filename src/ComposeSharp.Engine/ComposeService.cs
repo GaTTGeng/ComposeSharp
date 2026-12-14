@@ -78,12 +78,15 @@ public sealed partial class ComposeService : IComposeService
     /// <remarks>A published range for one target port is rejected before resource creation on Windows daemons.</remarks>
     public async Task UpAsync(ComposeProjectContext context, ComposeUpOptions? options = null, CancellationToken cancellationToken = default)
     {
+        if (options?.Services is { Count: 0 }) return;
+
         // Load project -> open client.
         var project = LoadProjectInternal(context);
         using var client = _clientFactory.CreateClient(context.SocketPath);
 
-        // Validate and order the full dependency closure before creating any project resources.
-        var targetServices = DependencyOrderPlanner.PlanStartup(project, context.Profiles, options?.Services);
+        // Validate and order selected services before creating any project resources.
+        var targetServices = DependencyOrderPlanner.PlanLifecycleStartup(project, context.Profiles, options?.Services);
+        if (options?.Services is not null && targetServices.Count == 0) return;
         var servicesByName = targetServices.ToDictionary(service => service.Name, StringComparer.OrdinalIgnoreCase);
         var dependencyTimeout = GetDependencyWaitTimeout(options?.DependencyWaitTimeoutSeconds);
         await ValidatePublishedPortRangesAsync(client, project, targetServices.Select(service => service.Name), cancellationToken);
@@ -92,7 +95,8 @@ public sealed partial class ComposeService : IComposeService
 
         foreach (var service in targetServices)
         {
-            await WaitForDependenciesAsync(client, context.ProjectName, service, servicesByName, dependencyTimeout, options?.LogConsumer, cancellationToken);
+            await WaitForDependenciesAsync(client, context.ProjectName, service, servicesByName,
+                options?.Services is not null, dependencyTimeout, options?.LogConsumer, cancellationToken);
 
             // Replica precedence: an explicit Scale option wins over deploy.replicas, which wins over 1.
             var replicas = 1;
@@ -166,16 +170,19 @@ public sealed partial class ComposeService : IComposeService
     }
 
     /// <summary>
-    /// Creates and starts project containers without pulling images, after their dependencies are ready.
+    /// Creates and starts selected containers without pulling images, after selected dependencies are ready.
     /// </summary>
     /// <remarks>A published range for one target port is rejected before resource creation on Windows daemons.</remarks>
     public async Task CreateAsync(ComposeProjectContext context, ComposeCreateOptions? options = null, CancellationToken cancellationToken = default)
     {
+        if (options?.Services is { Count: 0 }) return;
+
         // Load project -> open client.
         var project = LoadProjectInternal(context);
         using var client = _clientFactory.CreateClient(context.SocketPath);
-        // Validate and order the full dependency closure before creating any project resources.
-        var targetServices = DependencyOrderPlanner.PlanStartup(project, context.Profiles, options?.Services);
+        // Validate and order selected services before creating any project resources.
+        var targetServices = DependencyOrderPlanner.PlanLifecycleStartup(project, context.Profiles, options?.Services);
+        if (options?.Services is not null && targetServices.Count == 0) return;
         var servicesByName = targetServices.ToDictionary(service => service.Name, StringComparer.OrdinalIgnoreCase);
         var dependencyTimeout = GetDependencyWaitTimeout(options?.DependencyWaitTimeoutSeconds);
         await ValidatePublishedPortRangesAsync(client, project, targetServices.Select(service => service.Name), cancellationToken);
@@ -183,7 +190,8 @@ public sealed partial class ComposeService : IComposeService
             targetServices, cancellationToken);
         foreach (var service in targetServices)
         {
-            await WaitForDependenciesAsync(client, context.ProjectName, service, servicesByName, dependencyTimeout, null, cancellationToken);
+            await WaitForDependenciesAsync(client, context.ProjectName, service, servicesByName,
+                options?.Services is not null, dependencyTimeout, null, cancellationToken);
 
             // Replica count comes from an explicit Scale option, else default to 1.
             var replicas = 1;
@@ -209,9 +217,11 @@ public sealed partial class ComposeService : IComposeService
         }
     }
 
-    /// <summary>Starts selected existing containers and their dependencies in dependency order.</summary>
+    /// <summary>Starts only the selected existing containers in dependency order.</summary>
     public async Task StartAsync(ComposeProjectContext context, ComposeStartOptions? options = null, CancellationToken cancellationToken = default)
     {
+        if (options?.Services is { Count: 0 }) return;
+
         using var client = _clientFactory.CreateClient(context.SocketPath);
         ComposeProject project;
         try
@@ -225,12 +235,14 @@ public sealed partial class ComposeService : IComposeService
             return;
         }
 
-        var targetServices = DependencyOrderPlanner.PlanStartup(project, context.Profiles, options?.Services);
+        var targetServices = DependencyOrderPlanner.PlanLifecycleStartup(project, context.Profiles, options?.Services);
+        if (options?.Services is not null && targetServices.Count == 0) return;
         var servicesByName = targetServices.ToDictionary(service => service.Name, StringComparer.OrdinalIgnoreCase);
         var dependencyTimeout = GetDependencyWaitTimeout(options?.DependencyWaitTimeoutSeconds);
         foreach (var service in targetServices)
         {
-            await WaitForDependenciesAsync(client, context.ProjectName, service, servicesByName, dependencyTimeout, options?.Attach, cancellationToken);
+            await WaitForDependenciesAsync(client, context.ProjectName, service, servicesByName,
+                options?.Services is not null, dependencyTimeout, options?.Attach, cancellationToken);
             await _containers.StartContainersAsync(client, context.ProjectName, [service.Name], cancellationToken);
         }
     }
@@ -790,11 +802,12 @@ public sealed partial class ComposeService : IComposeService
         });
     }
 
-    /// <summary>Continuously observes selected service build contexts and reports file changes.</summary>
+    /// <summary>Observes selected service build contexts and reports file changes.</summary>
     /// <remarks>
-    /// Reports absolute changed paths without starting services, rebuilding, synchronizing, or pruning.
-    /// All selected contexts are monitored concurrently. Shared contexts report each change for every
-    /// associated service. Filesystem notifications may repeat; cancellation ends the stream by throwing.
+    /// Reports one first change per service with an explicit build context, then completes.
+    /// Set <see cref="ComposeWatchOptions.Continuous"/> to include implicit contexts and report
+    /// changed entries until cancellation or disposal. Both modes observe shared contexts concurrently
+    /// without starting services, rebuilding, synchronizing, or pruning.
     /// </remarks>
     public async IAsyncEnumerable<WatchEvent> WatchAsync(ComposeProjectContext context, ComposeWatchOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
@@ -803,13 +816,14 @@ public sealed partial class ComposeService : IComposeService
         if (options?.Prune == true)
             throw new NotSupportedException("Pruning build artifacts is not supported by WatchAsync.");
         var project = LoadProjectInternal(context);
+        var continuous = options?.Continuous == true;
         var registrations = SelectConfigurationServices(project, context.Profiles, options?.Services)
-            .Where(service => service.Build is not null)
+            .Where(service => service.Build is not null && (continuous || service.Build.Context is not null))
             .Select(service => new BuildContextWatcher.Registration(service.Name,
                 Path.Combine(project.WorkingDirectory,
                     service.Build!.Context ?? service.Build.ContextDirectory ?? ".")))
             .ToList();
-        await foreach (var change in BuildContextWatcher.ObserveAsync(registrations, cancellationToken: cancellationToken))
+        await foreach (var change in BuildContextWatcher.ObserveAsync(registrations, continuous, cancellationToken: cancellationToken))
             yield return change;
     }
 
@@ -887,9 +901,9 @@ public sealed partial class ComposeService : IComposeService
         return Task.FromResult(sb.ToString());
     }
 
-    /// <summary>Renders the selected services as normalized YAML alongside the project summary.</summary>
+    /// <summary>Returns a project summary, with normalized YAML only on explicit request.</summary>
     /// <remarks>
-    /// Generates an in-memory snapshot of fields retained by the loader, including resolved service
+    /// <see cref="ComposeGenerateOptions.IncludeRenderedYaml"/> includes a snapshot with resolved service
     /// environment values and volume options. Unmodeled source fields cannot be reconstructed.
     /// Does not inspect Docker resources or write files.
     /// </remarks>
@@ -897,18 +911,20 @@ public sealed partial class ComposeService : IComposeService
     {
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
-        if (options?.Containers is { Count: > 0 })
+        var render = options?.IncludeRenderedYaml == true;
+        // Summary-only callers historically supplied Containers without a Docker lookup.
+        if (render && options?.Containers is { Count: > 0 })
             throw new NotSupportedException("GenerateAsync renders loaded services and cannot inspect container names or IDs. Use Services to select service names.");
         if (options?.ProjectName is { } projectName)
             ArgumentException.ThrowIfNullOrWhiteSpace(projectName);
         var project = LoadProjectInternal(context);
         var services = SelectConfigurationServices(project, context.Profiles, options?.Services);
         var name = options?.ProjectName ?? context.ProjectName;
-        var yaml = ComposeConfigRenderer.Render(project, services, name, cancellationToken);
+        var yaml = render ? ComposeConfigRenderer.Render(project, services, name, cancellationToken) : null;
         return Task.FromResult(new ComposeProjectConfig
         {
             Name = name,
-            WorkingDirectory = project.WorkingDirectory,
+            WorkingDirectory = render ? project.WorkingDirectory : context.WorkingDirectory,
             ConfigFiles = [context.ComposeFileName],
             Services = services.Select(service => service.Name).ToList(),
             Networks = project.Networks.ToList(),
@@ -1178,6 +1194,7 @@ public sealed partial class ComposeService : IComposeService
         string projectName,
         ServiceDefinition service,
         IReadOnlyDictionary<string, ServiceDefinition> servicesByName,
+        bool targeted,
         TimeSpan? timeout,
         ILogConsumer? consumer,
         CancellationToken cancellationToken)
@@ -1188,8 +1205,10 @@ public sealed partial class ComposeService : IComposeService
             var options = service.DependencyOptions.GetValueOrDefault(name);
             if (!servicesByName.TryGetValue(name, out var dependency))
             {
-                // The planner has already rejected required missing services.
-                Warn($"Service '{service.Name}' skipped optional dependency '{name}' (missing or inactive).");
+                // Explicit selections intentionally exclude these edges. For a full
+                // project the planner has already rejected missing required services.
+                if (!targeted)
+                    Warn($"Service '{service.Name}' skipped optional dependency '{name}' (missing or inactive).");
                 continue;
             }
 

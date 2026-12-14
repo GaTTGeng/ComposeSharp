@@ -330,7 +330,7 @@ public class ComposeServiceIntegrationTests
                       test: ["CMD", "true"]
                       interval: 1s
                 """);
-            var options = new ComposeUpOptions { Services = ["app"], DependencyWaitTimeoutSeconds = 20 };
+            var options = new ComposeUpOptions { DependencyWaitTimeoutSeconds = 20 };
             if (exitCode != 0)
             {
                 var error = await Assert.ThrowsAsync<InvalidOperationException>(() => service.UpAsync(context, options));
@@ -364,7 +364,7 @@ public class ComposeServiceIntegrationTests
     }
 
     [Fact]
-    public async Task UpAsync_IncludesSelectedDependenciesAndWaitsForTheirHealthchecks()
+    public async Task UpAsync_WaitsForExplicitlySelectedDependencyHealthchecks()
     {
         if (!DockerAvailable) return;
         await EnsureBusyBoxAsync();
@@ -399,7 +399,7 @@ public class ComposeServiceIntegrationTests
         try
         {
             var started = System.Diagnostics.Stopwatch.StartNew();
-            await service.UpAsync(context, new ComposeUpOptions { Services = ["app"], DependencyWaitTimeoutSeconds = 15 });
+            await service.UpAsync(context, new ComposeUpOptions { Services = ["app", "database"], DependencyWaitTimeoutSeconds = 15 });
             started.Stop();
 
             Assert.True(started.Elapsed >= TimeSpan.FromSeconds(2), $"UpAsync returned before the dependency health check completed ({started.Elapsed}).");
@@ -450,7 +450,7 @@ public class ComposeServiceIntegrationTests
         try
         {
             var error = await Assert.ThrowsAsync<TimeoutException>(() => service.UpAsync(
-                context, new ComposeUpOptions { Services = ["app"], DependencyWaitTimeoutSeconds = 1 }));
+                context, new ComposeUpOptions { Services = ["app", "database"], DependencyWaitTimeoutSeconds = 1 }));
 
             Assert.Contains("app", error.Message, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("database", error.Message, StringComparison.OrdinalIgnoreCase);
@@ -521,7 +521,7 @@ public class ComposeServiceIntegrationTests
             await service.UpAsync(blockerContext);
 
             await Assert.ThrowsAsync<DockerApiException>(() => service.StartAsync(
-                context, new ComposeStartOptions { Services = ["app"] }));
+                context, new ComposeStartOptions { Services = ["app", "database"] }));
         }
         finally
         {
@@ -576,7 +576,7 @@ public class ComposeServiceIntegrationTests
             });
             await service.StopAsync(context, new ComposeStopOptions { Services = ["database"] });
 
-            await service.StartAsync(context, new ComposeStartOptions { Services = ["app"] });
+            await service.StartAsync(context, new ComposeStartOptions { Services = ["app", "database"] });
 
             using var client = new DockerClientFactory().CreateClient();
             var oneOff = await client.Containers.InspectContainerAsync(oneOffId);
@@ -640,7 +640,7 @@ public class ComposeServiceIntegrationTests
 
             await service.StartAsync(context, new ComposeStartOptions
             {
-                Services = ["app"],
+                Services = ["app", "database"],
                 DependencyWaitTimeoutSeconds = 5
             });
         }
@@ -687,7 +687,7 @@ public class ComposeServiceIntegrationTests
                 Detach = true,
                 Remove = false
             });
-            await service.UpAsync(context, new ComposeUpOptions { Services = ["app"] });
+            await service.UpAsync(context, new ComposeUpOptions { Services = ["app", "database"] });
 
             using var client = new DockerClientFactory().CreateClient();
             Assert.NotNull(await client.Containers.InspectContainerAsync(upOneOffId));
@@ -697,7 +697,7 @@ public class ComposeServiceIntegrationTests
                 Detach = true,
                 Remove = false
             });
-            await service.CreateAsync(context, new ComposeCreateOptions { Services = ["app"] });
+            await service.CreateAsync(context, new ComposeCreateOptions { Services = ["app", "database"] });
 
             Assert.NotNull(await client.Containers.InspectContainerAsync(createOneOffId));
         }
@@ -749,7 +749,7 @@ public class ComposeServiceIntegrationTests
 
             await Assert.ThrowsAsync<DockerApiException>(() => service.StartAsync(context, new ComposeStartOptions
             {
-                Services = ["app"],
+                Services = ["app", "database"],
                 DependencyWaitTimeoutSeconds = 1
             }));
 

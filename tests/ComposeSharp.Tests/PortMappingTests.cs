@@ -22,7 +22,7 @@ public sealed class PortMappingTests : IDisposable
         Assert.Equal(["8000", "8080"], bindings["80/tcp"].Select(binding => binding.HostPort));
         Assert.Equal("8001", Assert.Single(bindings["81/tcp"]).HostPort);
         Assert.Equal("::1", Assert.Single(bindings["53/udp"]).HostIP);
-        Assert.Equal("", Assert.Single(bindings["82/tcp"]).HostPort);
+        Assert.DoesNotContain("82/tcp", bindings.Keys);
         var dynamicBinding = Assert.Single(bindings["84/tcp"]);
         Assert.Equal("", dynamicBinding.HostPort);
         Assert.Equal("127.0.0.1", dynamicBinding.HostIP);
@@ -82,14 +82,81 @@ public sealed class PortMappingTests : IDisposable
         Assert.Equal("services.app.ports", error.PropertyPath);
     }
 
-    [Fact]
-    public void BuildPortBindings_DeduplicatesIdenticalDynamicBindings()
+    [Theory]
+    [InlineData("'80'")]
+    [InlineData("80")]
+    [InlineData("':80'")]
+    [InlineData("'127.0.0.1::80'")]
+    [InlineData("{target: 80}")]
+    [InlineData("{target: 80, host_ip: '127.0.0.1'}")]
+    public void OmittedPublicationExposesOnlyTheContainerPort(string declaration)
     {
         File.WriteAllText(Path.Combine(_directory, "compose.yaml"),
-            "services:\n  app:\n    image: example\n    ports: ['80', '80']\n");
-        var ports = Assert.Single(new ComposeFileLoader().Load(_directory, "compose.yaml").Services).Ports;
-        var binding = Assert.Single(ContainerLifecycle.BuildPortBindings(ports)!["80/tcp"]);
-        Assert.Equal(string.Empty, binding.HostPort);
+            $"services:\n  app:\n    image: example\n    ports: [{declaration}]\n");
+        var project = new ComposeFileLoader().Load(_directory, "compose.yaml");
+        var service = Assert.Single(project.Services);
+        Assert.Null(Assert.Single(service.Ports).HostPort);
+        var request = ContainerLifecycle.BuildCreateParameters("demo", project, service, "demo-app-1",
+            new Dictionary<string, string>());
+        Assert.Equal("80/tcp", Assert.Single(request.ExposedPorts).Key);
+        Assert.Null(request.HostConfig.PortBindings);
+        Assert.False(request.HostConfig.PublishAllPorts);
+    }
+
+    [Fact]
+    public void ExplicitZeroPublishesEachTargetOnceAndKeepsExposureOnlyRangesUnbound()
+    {
+        File.WriteAllText(Path.Combine(_directory, "compose.yaml"), """
+            services:
+              app:
+                image: example
+                ports:
+                  - '80-82'
+                  - '127.0.0.1:0:80'
+                  - {target: 80, published: '0', host_ip: 127.0.0.1}
+                  - {target: 83, published: 0, protocol: udp}
+                  - '0:84-85/udp'
+            """);
+        var project = new ComposeFileLoader().Load(_directory, "compose.yaml");
+        var service = Assert.Single(project.Services);
+        var request = ContainerLifecycle.BuildCreateParameters("demo", project, service, "demo-app-1",
+            new Dictionary<string, string>());
+        Assert.Equal(["80/tcp", "81/tcp", "82/tcp", "83/udp", "84/udp", "85/udp"], request.ExposedPorts.Keys.Order());
+        var bindings = request.HostConfig.PortBindings;
+        Assert.Equal(["80/tcp", "83/udp", "84/udp", "85/udp"], bindings.Keys.Order());
+        Assert.All(bindings.Values, values => Assert.Equal("", Assert.Single(values).HostPort));
+        Assert.Equal("127.0.0.1", Assert.Single(bindings["80/tcp"]).HostIP);
+    }
+
+    [Fact]
+    public async Task MergeAndGenerationKeepExplicitZeroDistinctFromAnOmittedPublication()
+    {
+        File.WriteAllText(Path.Combine(_directory, "compose.yaml"), """
+            services:
+              app:
+                image: example
+                ports: ['0:80', '81']
+            """);
+        File.WriteAllText(Path.Combine(_directory, "overlay.yaml"), """
+            services:
+              app:
+                ports: [{target: 80}, {target: 81, published: '0'}, {target: 82}]
+            """);
+        var loader = new ComposeFileLoader();
+        var merged = loader.LoadMerged(_directory, ["compose.yaml", "overlay.yaml"]);
+        var ports = Assert.Single(merged.Services).Ports;
+        Assert.Equal(["0", null, null, "0", null], ports.Select(port => port.HostPort));
+
+        var snapshot = await new ComposeService().GenerateAsync(new ComposeProjectContext
+        {
+            ProjectName = "ports",
+            WorkingDirectory = _directory,
+            ComposeFileName = "compose.yaml"
+        }, new ComposeGenerateOptions { IncludeRenderedYaml = true });
+        File.WriteAllText(Path.Combine(_directory, "generated.yaml"), snapshot.RenderedYaml);
+        var reloaded = Assert.Single(loader.Load(_directory, "generated.yaml").Services).Ports;
+        Assert.Equal(["0", null], reloaded.Select(port => port.HostPort));
+        Assert.Equal("80/tcp", Assert.Single(ContainerLifecycle.BuildPortBindings(reloaded)!).Key);
     }
 
     private static string MergeFixture => Path.Combine(AppContext.BaseDirectory, "Fixtures", "port-merge");

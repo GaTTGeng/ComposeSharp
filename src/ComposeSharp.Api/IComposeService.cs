@@ -24,11 +24,15 @@ public interface IComposeService
 
     /// <summary>Creates (or reconciles) and starts the project's services, including networks and volumes.</summary>
     /// <remarks>
-    /// Starts the selected dependency closure in stable order. Short syntax waits for running replicas
+    /// Orders and waits only for dependencies within the selection. An explicit list never adds
+    /// other services; null selects all active services and an empty list does nothing.
+    /// Short syntax waits for running replicas
     /// or healthy replicas when an effective Docker health check exists, including one from the image.
     /// Long syntax requires all regular replicas to be running (<c>service_started</c>, the default),
     /// healthy (<c>service_healthy</c>) or exited with code zero (<c>service_completed_successfully</c>).
-    /// Cycles and missing or inactive required dependencies fail before resource creation.
+    /// With a Compose file, explicit names match exactly. A case-only mismatch selects nothing
+    /// for that name; unknown targets and cycles within the selection fail before resource creation.
+    /// Full-project startup also rejects missing or inactive required dependencies.
     /// Optional dependency unavailability or timeout produces a warning instead of blocking startup.
     /// Cancellation and unexpected Docker errors still propagate.
     /// External volumes are inspected before provisioning and again before container creation.
@@ -44,12 +48,13 @@ public interface IComposeService
     Task DownAsync(ComposeProjectContext context, ComposeDownOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Creates containers (and required infrastructure) for the project's services in dependency order.</summary>
-    /// <remarks>Creates and starts services using the dependency conditions and external volume checks of <see cref="UpAsync"/>.
+    /// <remarks>Creates and starts services using the selection rules, dependency conditions and external volume checks of <see cref="UpAsync"/>.
     /// A published range for one target port is rejected before resource creation on Windows daemons.</remarks>
     Task CreateAsync(ComposeProjectContext context, ComposeCreateOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Starts already-created containers of the project's services in dependency order.</summary>
-    /// <remarks>With a Compose file, applies the same dependency conditions as <see cref="UpAsync"/>.</remarks>
+    /// <remarks>With a Compose file, applies the same selection rules and dependency conditions as <see cref="UpAsync"/>.
+    /// If the file is missing and no profiles are active, names pass unchanged to Docker service-label filters.</remarks>
     Task StartAsync(ComposeProjectContext context, ComposeStartOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Stops running containers of the project's services.</summary>
@@ -118,7 +123,8 @@ public interface IComposeService
     Task<IReadOnlyList<ImageSummary>> ImagesAsync(ComposeProjectContext context, ComposeImagesOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Resolves the host address and published port for a container port of a service.</summary>
-    /// <remarks>Returns the first binding for the selected protocol on the selected running container, including a port dynamically assigned by Docker.</remarks>
+    /// <remarks>Returns the first binding for the selected protocol on the selected running container, including a port dynamically assigned by Docker. A container-only declaration has no host binding.</remarks>
+    /// <exception cref="InvalidOperationException">The selected port is not published.</exception>
     Task<(string Host, int Port)> PortAsync(ComposeProjectContext context, string serviceName, int containerPort, ComposePortOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Streams project container logs to an <see cref="ILogConsumer"/>, or writes combined text to the console when none is supplied.</summary>
@@ -148,13 +154,14 @@ public interface IComposeService
     /// <summary>Waits for the project's containers to exit and collects their exit codes.</summary>
     Task<WaitResult> WaitAsync(ComposeProjectContext context, ComposeWaitOptions? options = null, CancellationToken cancellationToken = default);
 
-    /// <summary>Continuously reports build-context file changes for the project's selected services.</summary>
+    /// <summary>Reports build-context file changes for the project's selected services.</summary>
     /// <remarks>
-    /// Monitors selected contexts concurrently and reports absolute paths for create, write, delete,
-    /// and rename notifications. Shared contexts report each notification for every associated service.
-    /// Notifications may repeat and arrival order across contexts depends on the filesystem. Does not
-    /// start services, rebuild, synchronize, or interpret <c>develop.watch</c>. Missing contexts and watcher
-    /// failures throw; no build services completes immediately. Cancellation throws without a synthetic event.
+    /// By default, reports each service's explicit build-context directory once, on its first change,
+    /// and completes after all watched services have reported. Set <see cref="ComposeWatchOptions.Continuous"/>
+    /// to include implicit build contexts and receive repeated changes with absolute entry paths.
+    /// Monitors contexts concurrently; shared contexts notify every associated service. Missing directories
+    /// and watcher failures throw. No eligible services completes immediately. Cancellation throws without
+    /// a synthetic event. Does not start, rebuild, synchronize, or interpret <c>develop.watch</c>.
     /// </remarks>
     IAsyncEnumerable<WatchEvent> WatchAsync(ComposeProjectContext context, ComposeWatchOptions? options = null, CancellationToken cancellationToken = default);
 
@@ -176,9 +183,10 @@ public interface IComposeService
     /// <summary>Renders the project's service dependency graph as Graphviz DOT text.</summary>
     Task<string> VizAsync(ComposeProjectContext context, CancellationToken cancellationToken = default);
 
-    /// <summary>Returns the project summary and a normalized YAML snapshot of selected services.</summary>
+    /// <summary>Returns a project summary and optionally a normalized YAML snapshot of selected services.</summary>
     /// <remarks>
-    /// <see cref="ComposeProjectConfig.RenderedYaml"/> contains fields retained by the loader after
+    /// <see cref="ComposeProjectConfig.RenderedYaml"/> is null by default. If
+    /// <see cref="ComposeGenerateOptions.IncludeRenderedYaml"/> is enabled, it contains fields retained after
     /// interpolation and env_file resolution, including potentially sensitive environment values and
     /// volume driver options. Unmodeled source fields are omitted. Generation uses active profiles
     /// unless services are explicitly selected, and does not inspect Docker resources or write files.

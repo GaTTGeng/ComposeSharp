@@ -1169,7 +1169,7 @@ public sealed partial class ComposeFileLoader
                 var parsed = ComposePortParser.Parse(ports[index]);
                 foreach (var port in parsed)
                 {
-                    if (port.HostPort is null || port.HostPort.Contains('-')) continue;
+                    if (port.HostPort is null or "0" || port.HostPort.Contains('-')) continue;
                     var key = (port.Protocol, port.HostPort);
                     if (!bindings.TryGetValue(key, out var previous))
                         bindings[key] = previous = [];

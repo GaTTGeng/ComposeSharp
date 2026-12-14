@@ -16,7 +16,7 @@ services:
     ports:
       - "127.0.0.1:8080:80"
       - "127.0.0.1:8081:80"
-      - "53/udp"
+      - "0:53/udp"
     volumes:
       - "cache:/cache:ro"
       - "/scratch:rw"

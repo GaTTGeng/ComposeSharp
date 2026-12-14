@@ -4,13 +4,14 @@ using ComposeSharp.Api;
 
 namespace ComposeSharp.Engine.Internal;
 
-/// <summary>Observes selected build directories and reports their file changes continuously.</summary>
+/// <summary>Observes selected build directories once per context or continuously.</summary>
 internal static class BuildContextWatcher
 {
     internal sealed record Registration(string ServiceName, string Directory);
 
     internal static async IAsyncEnumerable<WatchEvent> ObserveAsync(
         IReadOnlyList<Registration> registrations,
+        bool continuous,
         Action? onReady = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
@@ -50,7 +51,10 @@ internal static class BuildContextWatcher
         if (contexts.Count == 0)
             yield break;
 
-        var channel = Channel.CreateBounded<WatchEvent>(new BoundedChannelOptions(1024)
+        // A single change can notify every service sharing a directory. In first-change mode
+        // there can never be more notifications than registrations, even for a slow reader.
+        var remaining = contexts.Count;
+        var channel = Channel.CreateBounded<WatchEvent>(new BoundedChannelOptions(continuous ? 1024 : registrations.Count)
         {
             SingleReader = true,
             SingleWriter = false,
@@ -62,6 +66,7 @@ internal static class BuildContextWatcher
             foreach (var (directory, services) in contexts)
             {
                 var reportGate = new object();
+                var reported = false;
                 var watcher = new FileSystemWatcher(directory)
                 {
                     IncludeSubdirectories = true,
@@ -72,16 +77,22 @@ internal static class BuildContextWatcher
                 {
                     lock (reportGate)
                     {
-                        if (cancellationToken.IsCancellationRequested) return;
+                        if (cancellationToken.IsCancellationRequested || reported) return;
+                        reported = !continuous;
                         foreach (var service in services)
                         {
-                            if (!channel.Writer.TryWrite(new WatchEvent { ServiceName = service, Action = "rebuild", Path = path }))
+                            if (!channel.Writer.TryWrite(new WatchEvent
+                                { ServiceName = service, Action = "rebuild", Path = continuous ? path : directory }))
                             {
                                 channel.Writer.TryComplete(new IOException(
                                     $"Build context watcher event buffer overflowed for '{directory}'."));
-                                break;
+                                return;
                             }
                         }
+
+                        // Only the last context to finish its whole fan-out closes the stream.
+                        if (!continuous && Interlocked.Decrement(ref remaining) == 0)
+                            channel.Writer.TryComplete();
                     }
                 }
 
@@ -89,7 +100,13 @@ internal static class BuildContextWatcher
                 watcher.Created += (_, args) => Report(args.FullPath);
                 watcher.Deleted += (_, args) => Report(args.FullPath);
                 watcher.Renamed += (_, args) => Report(args.FullPath);
-                watcher.Error += (_, args) => channel.Writer.TryComplete(args.GetException());
+                watcher.Error += (_, args) =>
+                {
+                    lock (reportGate)
+                    {
+                        if (!reported) channel.Writer.TryComplete(args.GetException());
+                    }
+                };
                 watchers.Add(watcher);
             }
 

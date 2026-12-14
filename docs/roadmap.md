@@ -34,16 +34,16 @@ Full Compose Specification parity in one release. Unsupported or partially appli
 - `TopAsync` returns real process information.
 - `EventsAsync` consumes Docker events instead of periodically polling containers.
 - `WatchAsync` has a documented action model rather than only signalling the first change.
-- `GenerateAsync` emits a rendered project configuration.
+- `GenerateAsync` can emit a rendered project configuration on request.
 - Remaining publish options have explicit, tested behavior or are removed from the public contract.
 
 ### Implemented contracts
 
 Service-level `restart: on-failure:N` now preserves the Docker retry limit and rejects malformed suffixes with loader diagnostics; zero or omission means unlimited retries.
 
-`GenerateAsync` now returns a normalized YAML snapshot of the loader's retained model alongside its summary. It supports explicit service selection and an output project name, without Docker inspection or file writes. This is a subset model snapshot, not complete Compose CLI configuration output; see the [generation and watch contract](generate-watch.md).
+`GenerateAsync` returns a summary by default. Set `ComposeGenerateOptions.IncludeRenderedYaml` to include a normalized YAML snapshot of the retained model. It supports explicit service selection and an output project name, without Docker inspection or file writes. This is a subset model snapshot, not complete Compose CLI configuration output; see the [generation and watch contract](generate-watch.md).
 
-`WatchAsync` now continuously monitors selected build contexts together, reports changes for each associated service, and propagates cancellation and watcher failures. It remains a notification API: starting, rebuilding, synchronizing, pruning, and interpreting `develop.watch` are outside its contract.
+`WatchAsync` monitors contexts concurrently. It reports the first change per service with an explicit build context by default. `ComposeWatchOptions.Continuous` opts into ongoing entry notifications, including implicit contexts. Both modes propagate cancellation and watcher failures. It remains a notification API: starting, rebuilding, synchronizing, pruning, and interpreting `develop.watch` are outside its contract.
 
 ### Not a goal
 
@@ -53,15 +53,15 @@ Reimplement every Docker Compose CLI UX feature. The public SDK should prioritiz
 
 **Goal:** Make repeated project reconciliation safe enough for applications that manage more than one development lifecycle.
 
-An [offline planner](compose-field-matrix.md#service-reconciliation-planned) compares replica snapshots across the selected startup graph and distinguishes conditional restart hints from recreation. `UpAsync` still recreates regular service containers; executing a configuration-aware plan remains [#20](https://github.com/GaTTGeng/ComposeSharp/issues/20) work.
+An [offline planner](compose-field-matrix.md#service-reconciliation-planned) compares replica snapshots across a target and its dependency closure and distinguishes conditional restart hints from recreation. `UpAsync` still recreates regular service containers; executing a configuration-aware plan remains [#20](https://github.com/GaTTGeng/ComposeSharp/issues/20) work.
 
 Service mounts now use typed Docker requests and project-labeled named volumes. [Multi-file loading](merge-semantics.md#volume-list-examples) matches supported service mounts by container target, including repeats within a single list. Pre-existing external volumes support optional unprefixed names. Custom names for managed volumes and atomic attachment across concurrent external removal are not supported. Broader cleanup reporting and orphan policies are tracked by [#21](https://github.com/GaTTGeng/ComposeSharp/issues/21).
 
-Dependency-aware startup retains short and long `depends_on` syntax, waits for running, healthy or successfully completed replicas and supports optional edges. Teardown reverses the selected graph. Restart propagation covers explicit `RestartAsync` calls, not runtime restarts or service recreation. See [dependency behavior](compose-field-matrix.md#dependency-behavior). Reporting and recovery after partial startup remain separate [#21](https://github.com/GaTTGeng/ComposeSharp/issues/21) work.
+Startup orders and waits for dependencies within the service selection. Explicit targets do not add other services; omitting the selection starts all active services. Both `depends_on` forms are supported, including long-form running, healthy or successful completion conditions and optional edges. Teardown reverses the selected graph. Restart propagation covers explicit `RestartAsync` calls, not runtime restarts or service recreation. See [dependency behavior](compose-field-matrix.md#dependency-behavior). Reporting and recovery after partial startup remain separate [#21](https://github.com/GaTTGeng/ComposeSharp/issues/21) work.
 
 The field audit reports value-free diagnostics for unknown, unsupported, and partially applied Compose fields, including explicit empty command overrides and daemon-dependent defaults. Callers can inspect them through `LoadProject` or `GenerateAsync`, or select strict validation to reject the configuration before Docker Engine operations. See the [field matrix](compose-field-matrix.md) for diagnostic coverage and each field's actual behavior.
 
-Port declarations support short and selected long syntax, ranges, dynamic publication and multiple bindings. Multi-file loading resolves duplicate port keys in each document before merging; see [merge semantics](merge-semantics.md). Unsupported port options are rejected before Docker operations; the field matrix documents the binding defaults and remaining limits.
+Port declarations support short and selected long syntax, ranges, explicit dynamic publication with `0` and multiple bindings. Omitting the host port keeps the target exposed only. Multi-file loading resolves duplicate port keys in each document before merging; see [merge semantics](merge-semantics.md). Unsupported port options are rejected before Docker operations; the field matrix documents the binding defaults and remaining limits.
 
 The concrete `ComposeService` offers an [offline teardown preview](compose-field-matrix.md#offline-teardown-preview) from supplied container and volume snapshots. It does not report the results of `DownAsync`.
 

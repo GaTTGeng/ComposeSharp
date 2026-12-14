@@ -99,6 +99,59 @@ public class CrossPlatformDockerIntegrationTests
     }
 
     [Fact]
+    public async Task TargetedStartup_LeavesUnselectedDependencyStoppedAndUnchanged()
+    {
+        var env = GetRequiredEnvironmentOrSkip();
+        if (env is null) return;
+        await EnsureImageReadyAsync(env);
+
+        var (context, directory) = CreateTempProject("xp-targeted", $"""
+            services:
+              app:
+                image: {env.Image}
+                command: {env.SleepCommandYaml}
+                depends_on:
+                  database:
+                    condition: service_started
+              database:
+                image: {env.Image}
+                command: {env.SleepCommandYaml}
+            """);
+        var service = new ComposeService();
+        try
+        {
+            await service.UpAsync(context, new ComposeUpOptions { DependencyWaitTimeoutSeconds = 60 });
+            var database = Assert.Single(await service.PsAsync(context), item => item.Service == "database");
+            await service.StopAsync(context, new ComposeStopOptions { TimeoutSeconds = 2 });
+
+            // The case variant is not the declared service name and must not
+            // broaden this selection or prevent the valid target from starting.
+            string[] targets = ["app", "DataBase"];
+            await service.UpAsync(context, new ComposeUpOptions { Services = targets, DependencyWaitTimeoutSeconds = 3 });
+            await AssertOnlyAppRunningAsync();
+            await service.StopAsync(context, new ComposeStopOptions { Services = ["app"], TimeoutSeconds = 2 });
+            await service.CreateAsync(context, new ComposeCreateOptions { Services = targets, DependencyWaitTimeoutSeconds = 3 });
+            await AssertOnlyAppRunningAsync();
+            await service.StopAsync(context, new ComposeStopOptions { Services = ["app"], TimeoutSeconds = 2 });
+            await service.StartAsync(context, new ComposeStartOptions { Services = targets, DependencyWaitTimeoutSeconds = 3 });
+            await AssertOnlyAppRunningAsync();
+
+            async Task AssertOnlyAppRunningAsync()
+            {
+                var containers = await service.PsAsync(context, new ComposePsOptions { All = true });
+                var unchanged = Assert.Single(containers, item => item.Service == "database");
+                Assert.Equal(database.ID, unchanged.ID);
+                Assert.Equal("exited", unchanged.State, ignoreCase: true);
+                Assert.Equal("running", Assert.Single(containers, item => item.Service == "app").State, ignoreCase: true);
+            }
+        }
+        finally
+        {
+            await SafeCleanupAsync(service, context, directory, removeVolumes: true);
+        }
+    }
+
+    [Fact]
     public async Task Labels_AppliesComposeAndCustomLabelsToProjectResources()
     {
         var env = GetRequiredEnvironmentOrSkip();
@@ -163,7 +216,8 @@ public class CrossPlatformDockerIntegrationTests
         var portSpec = env.IsWindowsDaemon
             ? $"{hostPort}:8080/tcp"
             : $"127.0.0.1:{hostPort}:8080/tcp";
-        var rangePort = env.IsWindowsDaemon ? "" : "- target: 8081\n        published: '49152-49252'";
+        var udpAddress = env.IsWindowsDaemon ? "" : "host_ip: 127.0.0.1";
+        var rangePort = env.IsWindowsDaemon ? "" : "- target: 8081\n        host_ip: 127.0.0.1\n        published: '49152-49252'";
 
         var (context, directory) = CreateTempProject("xp-ports", $"""
             services:
@@ -172,8 +226,12 @@ public class CrossPlatformDockerIntegrationTests
                 command: {env.SleepCommandYaml}
                 ports:
                   - '{portSpec}'
+                  - '8082'
+                  - target: 8083
                   - target: 5353
+                    published: '0'
                     protocol: udp
+                    {udpAddress}
                   {rangePort}
             """);
         var service = new ComposeService();
@@ -196,7 +254,18 @@ public class CrossPlatformDockerIntegrationTests
             if (!env.IsWindowsDaemon)
                 Assert.Equal("127.0.0.1", reportedPort.Host);
 
+            foreach (var target in new[] { 8082, 8083 })
+            {
+                var key = $"{target}/tcp";
+                Assert.Contains(key, inspected.Config.ExposedPorts.Keys);
+                Assert.DoesNotContain(key, inspected.HostConfig.PortBindings.Keys);
+                Assert.False(inspected.NetworkSettings.Ports.TryGetValue(key, out var mappings) && mappings is { Count: > 0 });
+                await Assert.ThrowsAsync<InvalidOperationException>(() => service.PortAsync(context, "app", target));
+            }
+
             var udpBinding = inspected.NetworkSettings.Ports["5353/udp"].First();
+            if (!env.IsWindowsDaemon)
+                Assert.Equal("127.0.0.1", udpBinding.HostIP);
             Assert.True(int.Parse(udpBinding.HostPort) > 0);
             var reportedUdp = await service.PortAsync(context, "app", 5353, new ComposePortOptions { Protocol = "udp" });
             Assert.Equal(int.Parse(udpBinding.HostPort), reportedUdp.Port);
