@@ -37,7 +37,7 @@ public sealed record ComposeUpOptions
     /// <summary>Per-service replica counts; these take precedence over <c>deploy.replicas</c> in the Compose file.</summary>
     public IReadOnlyDictionary<string, int>? Scale { get; init; }
 
-    /// <summary>Target services and their dependencies; null selects all active services.</summary>
+    /// <summary>Only exact, case-sensitive service names, without adding dependencies. Null selects all active services; an empty list selects none.</summary>
     public IReadOnlyList<string>? Services { get; init; }
 
     /// <summary>Grace period in seconds when stopping containers during recreation.</summary>

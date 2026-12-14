@@ -10,7 +10,7 @@ internal sealed record ServicePlan(
     string Name, IReadOnlyList<ReplicaDecision> Replicas, IReadOnlyList<RestartHint> RestartHints);
 
 /// <summary>
-/// Offline comparison of the existing startup selection. A restart hint is conditional
+/// Offline comparison including the dependency closure. A restart hint is conditional
 /// on a direct dependency being updated; it neither replaces a decision nor runs it.
 /// </summary>
 internal static class ProjectReconciliationPlanner

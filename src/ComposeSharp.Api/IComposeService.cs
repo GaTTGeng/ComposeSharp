@@ -24,11 +24,15 @@ public interface IComposeService
 
     /// <summary>Creates (or reconciles) and starts the project's services, including networks and volumes.</summary>
     /// <remarks>
-    /// Starts the selected dependency closure in stable order. Short syntax waits for running replicas
+    /// Orders and waits only for dependencies within the selection. An explicit list never adds
+    /// other services; null selects all active services and an empty list does nothing.
+    /// Short syntax waits for running replicas
     /// or healthy replicas when an effective Docker health check exists, including one from the image.
     /// Long syntax requires all regular replicas to be running (<c>service_started</c>, the default),
     /// healthy (<c>service_healthy</c>) or exited with code zero (<c>service_completed_successfully</c>).
-    /// Cycles and missing or inactive required dependencies fail before resource creation.
+    /// With a Compose file, explicit names match exactly. A case-only mismatch selects nothing
+    /// for that name; unknown targets and cycles within the selection fail before resource creation.
+    /// Full-project startup also rejects missing or inactive required dependencies.
     /// Optional dependency unavailability or timeout produces a warning instead of blocking startup.
     /// Cancellation and unexpected Docker errors still propagate.
     /// External volumes are inspected before provisioning and again before container creation.
@@ -44,12 +48,13 @@ public interface IComposeService
     Task DownAsync(ComposeProjectContext context, ComposeDownOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Creates containers (and required infrastructure) for the project's services in dependency order.</summary>
-    /// <remarks>Creates and starts services using the dependency conditions and external volume checks of <see cref="UpAsync"/>.
+    /// <remarks>Creates and starts services using the selection rules, dependency conditions and external volume checks of <see cref="UpAsync"/>.
     /// A published range for one target port is rejected before resource creation on Windows daemons.</remarks>
     Task CreateAsync(ComposeProjectContext context, ComposeCreateOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Starts already-created containers of the project's services in dependency order.</summary>
-    /// <remarks>With a Compose file, applies the same dependency conditions as <see cref="UpAsync"/>.</remarks>
+    /// <remarks>With a Compose file, applies the same selection rules and dependency conditions as <see cref="UpAsync"/>.
+    /// If the file is missing and no profiles are active, names pass unchanged to Docker service-label filters.</remarks>
     Task StartAsync(ComposeProjectContext context, ComposeStartOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Stops running containers of the project's services.</summary>
