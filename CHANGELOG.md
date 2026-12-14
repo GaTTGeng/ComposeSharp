@@ -6,6 +6,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-14
+
 ### Added
 
 - `ComposeService.PreviewDown` classifies supplied container and volume snapshots against local project settings without contacting Docker. It does not perform teardown.
@@ -21,7 +23,6 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 - `DownAsync` reverses the selected dependency order. `RestartAsync` propagates explicit restarts to running dependents with `restart: true` unless `NoDeps` is set. Empty service selections no longer target every service in either operation.
 - Service mounts now distinguish binds, named and anonymous volumes, and tmpfs. Bind sources resolve from the first file and must already exist. Project volumes apply driver, options and labels; unsupported mount settings fail at load time instead of silently changing meaning.
-
 - Port declarations support long syntax, ranges and multiple host bindings. As in 3.0.0, omitting the host port exposes the target without publishing it. To request dynamic publication, specify `0` explicitly, for example `127.0.0.1:0:80`; publishing without a host IP may bind all interfaces.
 - `ComposeFileMerger.MergeWithEnv` now applies explicit interpolation overrides per call without mutating process-wide environment variables, honors platform-specific key matching, and preserves runtime-specific empty-value behavior.
 - `ListAsync` derives project status from all labeled containers and follows Docker's default container listing for project inclusion unless `All` is enabled.
@@ -30,33 +31,29 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- `ComposeSharp.DependencyInjection` now uses Microsoft.Extensions abstractions with native .NET 8, 9 and 10 assets, avoiding unsupported-framework warnings for .NET 8 and 9 consumers.
+- `ComposeSharp.DependencyInjection` now uses Microsoft.Extensions abstractions 10.0.16 with native .NET 8, 9 and 10 assets, avoiding unsupported-framework warnings for .NET 8 and 9 consumers.
 - Multi-file loading now keeps the last service mount for each container target at its first position, even in the base file or a list first introduced by an overlay. Single-file loading still rejects duplicate targets.
 - Multi-file loading retains distinct long-form port mappings and matches equivalent short and long declarations. Duplicate bindings in the base file or a newly introduced port list now keep the last declaration in the first position.
 - Windows daemons reject unsupported published port ranges before project resources are created.
 - A custom container name with multiple configured replicas produces a diagnostic and is rejected in strict validation mode.
-- Explicit empty commands, disabled init, and explicit network drivers produce diagnostics when their requested behavior is not applied.
+- Explicit empty commands and disabled init produce diagnostics when their requested behavior is not applied.
 - Scalar conversion errors no longer expose interpolated values in exception messages or inner exceptions.
 - Service `platform` produces a partial-support diagnostic when used as a build fallback because image pulls and container creation do not apply it.
-
 - Unknown non-empty healthcheck fields produce diagnostics and are rejected in strict validation mode.
-- Project networks omit an explicit `bridge` driver so Docker Engine uses its default local driver (`bridge` on Linux daemons and `nat` on Windows container daemons).
+- Project networks use Docker Engine's default local driver (`bridge` on Linux daemons, `nat` on Windows container daemons). An explicit driver, including `bridge`, produces a diagnostic and fails strict validation.
 - Short port mappings preserve explicit host IP addresses in Docker bindings and generated configuration.
 - `LogsAsync` callbacks preserve stdout and stderr identity and per-stream line ordering.
-
 - Resource diagnostics identify the overlay option that introduced unapplied behavior, without attributing errors to default values or extension metadata.
 - Validation diagnoses unresolved environment passthrough entries in list and mapping syntax, and strict mode rejects them before Docker access.
 - Validation reports implicit service-network fallback to custom project networks and rejects it in strict mode before Docker access.
 - Service-network option diagnostics escape network names and identify the contributing overlay file correctly.
-- Explicit network `driver: bridge` declarations no longer produce false partial-support diagnostics or fail strict validation; unapplied resource options remain diagnosed.
-- Validation diagnoses Windows drive-letter volume sources and treats scalar `healthcheck.test: NONE` as an enabled shell check when evaluating dependency conditions.
+- Dependency checks treat scalar `healthcheck.test: NONE` as an enabled shell command. Use the list form `[NONE]` to disable the check.
 - Scalar health checks are normalized before Docker creation, diagnostics identify unapplied build options and network attachments, and strict validation covers direct Engine operations.
-- Validation diagnoses multiple build platforms and duplicate container-port mappings, preserves escaped resource-name provenance, and recognizes the service platform as a build fallback.
-- Validation diagnoses long-form service volumes and unretained build options, ignores default zero resource values, and attributes merged-map diagnostics to overlay values.
+- Validation diagnoses multiple build platforms, preserves escaped resource-name provenance, and recognizes the service platform as a build fallback.
+- Validation diagnoses unretained build options, ignores default zero resource values, and attributes merged-map diagnostics to overlay values.
 - Validation ignores build extension metadata and false boolean defaults, and diagnoses unsupported long-form `env_file` entries.
 - Validation ignores nested extension metadata.
 - Service-level `on-failure:N` restart policies preserve the Docker retry limit and reject malformed suffixes with contextual validation errors.
-
 - `WaitAsync` collects container exit codes without concurrent dictionary writes and chooses its aggregate code deterministically by ordinal container ID.
 - `ListAsync` keeps projects with paused or restarting containers in the default listing, following Docker's non-`All` container results.
 - `StartAsync` reports Docker start failures and excludes retained one-off containers from dependency starts and readiness checks.
@@ -91,6 +88,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Published the open-source SDK repository foundation: NuGet metadata, source-link and symbol packages, CI, trusted-publishing release workflow, contribution guidance, and security/support policies.
 - Documented the Api, Loader, Engine, and DependencyInjection packages with .NET and Docker Engine requirements.
 
-[Unreleased]: https://github.com/GaTTGeng/ComposeSharp/compare/3.0.0...HEAD
+[Unreleased]: https://github.com/GaTTGeng/ComposeSharp/compare/3.1.0...HEAD
+[3.1.0]: https://github.com/GaTTGeng/ComposeSharp/compare/3.0.0...3.1.0
 [3.0.0]: https://github.com/GaTTGeng/ComposeSharp/compare/2.0.0...3.0.0
 [2.0.0]: https://github.com/GaTTGeng/ComposeSharp/releases/tag/2.0.0

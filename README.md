@@ -183,6 +183,17 @@ These boundaries are part of the public contract today:
 
 If you need exact CLI behavior, BuildKit breadth, Compose watch synchronization, or a full Compose Specification merge/interpolation implementation, use Docker Compose CLI directly for now. Issues that demonstrate a minimal compatibility gap are especially valuable: [open one](https://github.com/GaTTGeng/ComposeSharp/issues/new?template=compose_compatibility_gap.yml).
 
+## Upgrading from 3.0.0
+
+All four packages still target .NET 8, 9 and 10. Upgrade the packages you use together to 3.1.0. Existing callers can keep the following defaults:
+
+- To include a dependency in a targeted startup, list both names exactly, for example `Services = ["app", "db"]`. Selecting only `app` does not start or wait for `db`.
+- `ports: ["80"]` does not publish a host port. For a dynamic loopback binding, use `127.0.0.1:0:80`.
+- `WatchAsync` completes after the first change for each service with an explicit build context. Opt into repeated notifications with `ComposeWatchOptions.Continuous`.
+- `GenerateAsync` returns a summary. Enable `ComposeGenerateOptions.IncludeRenderedYaml` only when you need resolved YAML, which may contain secrets.
+
+Check these changes before upgrading: bind sources must already exist, `WatchAsync` rejects `Prune = true`, and `EventsAsync` now streams Docker events rather than polling container state. Strict validation rejects explicit network drivers, even `bridge`. See the [3.1.0 changelog](CHANGELOG.md#310---2026-12-14).
+
 ## Migration from 2.0.0
 
 `IComposeService.PublishAsync` now returns per-service `PublishResult` values instead of `Task`. Source call sites that `await` the method, assign its result to `Task`, or pass it where a `Task`-returning method is accepted remain compatible. Rebuild binaries compiled against the earlier signature. Callers that need publish outcomes can inspect the returned results.
