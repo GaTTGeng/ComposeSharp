@@ -1,6 +1,7 @@
 // Rider inspection rationale: This synchronous path is intentionally used here; switching overloads changes fixture or call sequencing.
 // ReSharper disable MethodHasAsyncOverload
 using System.Globalization;
+using System.Text.Json;
 using ComposeSharp.Api;
 using ComposeSharp.Engine;
 using ComposeSharp.Loader;
@@ -12,6 +13,58 @@ public sealed class GenerateConfigurationTests : IDisposable
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "compose-generate-tests", Guid.NewGuid().ToString("N"));
 
     public GenerateConfigurationTests() => Directory.CreateDirectory(_directory);
+
+    [Fact]
+    public async Task Generate_DefaultSummaryOmitsResolvedValuesEvenWhenSerialized()
+    {
+        File.WriteAllText(Path.Combine(_directory, "worker.env"), "COLOR=fixture-file-value");
+        File.WriteAllText(Path.Combine(_directory, "docker-compose.yml"), """
+            services:
+              worker:
+                image: example
+                env_file: [worker.env]
+                environment: [MODE=fixture-inline-value]
+                extra_setting: fixture-diagnostic-value
+            volumes:
+              data:
+                driver: local
+                driver_opts:
+                  sample: fixture-volume-value
+            """);
+
+        IComposeService service = new ComposeService();
+        var context = Context() with { WorkingDirectory = Path.Combine(_directory, ".") };
+        var expected = service.LoadProject(context);
+        Assert.NotEmpty(expected.Diagnostics);
+        var summaries = new[]
+        {
+            await service.GenerateAsync(context),
+            await service.GenerateAsync(context, new ComposeGenerateOptions()),
+            await service.GenerateAsync(context, new ComposeGenerateOptions { Containers = ["legacy-id"] })
+        };
+        foreach (var summary in summaries)
+        {
+            Assert.Null(summary.RenderedYaml);
+            Assert.Empty(summary.Environment);
+            Assert.Equal(["worker"], summary.Services);
+            Assert.Equal(["data"], summary.Volumes);
+            var serialized = JsonSerializer.Serialize(summary);
+            Assert.Equal(JsonSerializer.Serialize(expected), serialized);
+            foreach (var value in new[] { "fixture-file-value", "fixture-inline-value", "fixture-volume-value", "fixture-diagnostic-value" })
+            {
+                Assert.DoesNotContain(value, serialized);
+                Assert.DoesNotContain(value, summary.ToString());
+            }
+        }
+
+        var rendered = await service.GenerateAsync(context, new ComposeGenerateOptions { IncludeRenderedYaml = true });
+        Assert.Equal(Path.GetFullPath(_directory), rendered.WorkingDirectory);
+        Assert.Contains("fixture-file-value", rendered.RenderedYaml);
+        Assert.Contains("fixture-inline-value", rendered.RenderedYaml);
+        Assert.Contains("fixture-volume-value", rendered.RenderedYaml);
+        Assert.DoesNotContain("fixture-diagnostic-value", rendered.RenderedYaml);
+        Assert.Null((await service.GenerateAsync(context)).RenderedYaml);
+    }
 
     [Fact]
     public async Task Generate_RendersRetainedConfigurationThatLoadsAgain()
@@ -54,7 +107,8 @@ public sealed class GenerateConfigurationTests : IDisposable
             """);
 
         var context = Context();
-        var generated = await new ComposeService().GenerateAsync(context);
+        var generated = await new ComposeService().GenerateAsync(context,
+            new ComposeGenerateOptions { IncludeRenderedYaml = true });
 
         Assert.Equal("sample", generated.Name);
         Assert.Equal(["worker"], generated.Services);
@@ -107,15 +161,17 @@ public sealed class GenerateConfigurationTests : IDisposable
         var activeProfile = await service.GenerateAsync(context with { Profiles = ["extra"] });
         Assert.Equal(["default", "gated"], activeProfile.Services);
 
-        var empty = await service.GenerateAsync(context, new ComposeGenerateOptions { Services = [] });
+        var empty = await service.GenerateAsync(context, new ComposeGenerateOptions { Services = [], IncludeRenderedYaml = true });
         Assert.Empty(empty.Services);
         Assert.DoesNotContain("default:", empty.RenderedYaml);
 
-        var selected = await service.GenerateAsync(context, new ComposeGenerateOptions
-        {
-            ProjectName = "renamed",
-            Services = ["gated"]
-        });
+        var selection = new ComposeGenerateOptions { ProjectName = "renamed", Services = ["gated"] };
+        var summary = await service.GenerateAsync(context, selection);
+        Assert.Equal("renamed", summary.Name);
+        Assert.Equal(["gated"], summary.Services);
+        Assert.Null(summary.RenderedYaml);
+
+        var selected = await service.GenerateAsync(context, selection with { IncludeRenderedYaml = true });
         Assert.Equal("renamed", selected.Name);
         Assert.Equal(["gated"], selected.Services);
         Assert.Contains("name: renamed", selected.RenderedYaml);
@@ -124,7 +180,7 @@ public sealed class GenerateConfigurationTests : IDisposable
         Assert.Throws<ArgumentException>(() => service.GenerateAsync(context,
             new ComposeGenerateOptions { Services = ["missing"] }).GetAwaiter().GetResult());
         Assert.Throws<NotSupportedException>(() => service.GenerateAsync(context,
-            new ComposeGenerateOptions { Containers = ["container-id"] }).GetAwaiter().GetResult());
+            new ComposeGenerateOptions { Containers = ["container-id"], IncludeRenderedYaml = true }).GetAwaiter().GetResult());
         Assert.Throws<ArgumentException>(() => service.GenerateAsync(context,
             new ComposeGenerateOptions { ProjectName = " " }).GetAwaiter().GetResult());
     }
@@ -142,13 +198,14 @@ public sealed class GenerateConfigurationTests : IDisposable
             """);
         var service = new ComposeService();
         var context = Context();
+        var render = new ComposeGenerateOptions { IncludeRenderedYaml = true };
         var originalCulture = CultureInfo.CurrentCulture;
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
-            var french = (await service.GenerateAsync(context)).RenderedYaml;
+            var french = (await service.GenerateAsync(context, render)).RenderedYaml;
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
-            var english = (await service.GenerateAsync(context)).RenderedYaml;
+            var english = (await service.GenerateAsync(context, render)).RenderedYaml;
             Assert.Equal(english, french);
             Assert.Contains("1250ms", french);
         }

@@ -123,7 +123,8 @@ public interface IComposeService
     Task<IReadOnlyList<ImageSummary>> ImagesAsync(ComposeProjectContext context, ComposeImagesOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Resolves the host address and published port for a container port of a service.</summary>
-    /// <remarks>Returns the first binding for the selected protocol on the selected running container, including a port dynamically assigned by Docker.</remarks>
+    /// <remarks>Returns the first binding for the selected protocol on the selected running container, including a port dynamically assigned by Docker. A container-only declaration has no host binding.</remarks>
+    /// <exception cref="InvalidOperationException">The selected port is not published.</exception>
     Task<(string Host, int Port)> PortAsync(ComposeProjectContext context, string serviceName, int containerPort, ComposePortOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Streams project container logs to an <see cref="ILogConsumer"/>, or writes combined text to the console when none is supplied.</summary>
@@ -153,13 +154,14 @@ public interface IComposeService
     /// <summary>Waits for the project's containers to exit and collects their exit codes.</summary>
     Task<WaitResult> WaitAsync(ComposeProjectContext context, ComposeWaitOptions? options = null, CancellationToken cancellationToken = default);
 
-    /// <summary>Continuously reports build-context file changes for the project's selected services.</summary>
+    /// <summary>Reports build-context file changes for the project's selected services.</summary>
     /// <remarks>
-    /// Monitors selected contexts concurrently and reports absolute paths for create, write, delete,
-    /// and rename notifications. Shared contexts report each notification for every associated service.
-    /// Notifications may repeat and arrival order across contexts depends on the filesystem. Does not
-    /// start services, rebuild, synchronize, or interpret <c>develop.watch</c>. Missing contexts and watcher
-    /// failures throw; no build services completes immediately. Cancellation throws without a synthetic event.
+    /// By default, reports each service's explicit build-context directory once, on its first change,
+    /// and completes after all watched services have reported. Set <see cref="ComposeWatchOptions.Continuous"/>
+    /// to include implicit build contexts and receive repeated changes with absolute entry paths.
+    /// Monitors contexts concurrently; shared contexts notify every associated service. Missing directories
+    /// and watcher failures throw. No eligible services completes immediately. Cancellation throws without
+    /// a synthetic event. Does not start, rebuild, synchronize, or interpret <c>develop.watch</c>.
     /// </remarks>
     IAsyncEnumerable<WatchEvent> WatchAsync(ComposeProjectContext context, ComposeWatchOptions? options = null, CancellationToken cancellationToken = default);
 
@@ -181,9 +183,10 @@ public interface IComposeService
     /// <summary>Renders the project's service dependency graph as Graphviz DOT text.</summary>
     Task<string> VizAsync(ComposeProjectContext context, CancellationToken cancellationToken = default);
 
-    /// <summary>Returns the project summary and a normalized YAML snapshot of selected services.</summary>
+    /// <summary>Returns a project summary and optionally a normalized YAML snapshot of selected services.</summary>
     /// <remarks>
-    /// <see cref="ComposeProjectConfig.RenderedYaml"/> contains fields retained by the loader after
+    /// <see cref="ComposeProjectConfig.RenderedYaml"/> is null by default. If
+    /// <see cref="ComposeGenerateOptions.IncludeRenderedYaml"/> is enabled, it contains fields retained after
     /// interpolation and env_file resolution, including potentially sensitive environment values and
     /// volume driver options. Unmodeled source fields are omitted. Generation uses active profiles
     /// unless services are explicitly selected, and does not inspect Docker resources or write files.

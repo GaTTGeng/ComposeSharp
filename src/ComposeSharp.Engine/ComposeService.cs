@@ -802,11 +802,12 @@ public sealed partial class ComposeService : IComposeService
         });
     }
 
-    /// <summary>Continuously observes selected service build contexts and reports file changes.</summary>
+    /// <summary>Observes selected service build contexts and reports file changes.</summary>
     /// <remarks>
-    /// Reports absolute changed paths without starting services, rebuilding, synchronizing, or pruning.
-    /// All selected contexts are monitored concurrently. Shared contexts report each change for every
-    /// associated service. Filesystem notifications may repeat; cancellation ends the stream by throwing.
+    /// Reports one first change per service with an explicit build context, then completes.
+    /// Set <see cref="ComposeWatchOptions.Continuous"/> to include implicit contexts and report
+    /// changed entries until cancellation or disposal. Both modes observe shared contexts concurrently
+    /// without starting services, rebuilding, synchronizing, or pruning.
     /// </remarks>
     public async IAsyncEnumerable<WatchEvent> WatchAsync(ComposeProjectContext context, ComposeWatchOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
@@ -815,13 +816,14 @@ public sealed partial class ComposeService : IComposeService
         if (options?.Prune == true)
             throw new NotSupportedException("Pruning build artifacts is not supported by WatchAsync.");
         var project = LoadProjectInternal(context);
+        var continuous = options?.Continuous == true;
         var registrations = SelectConfigurationServices(project, context.Profiles, options?.Services)
-            .Where(service => service.Build is not null)
+            .Where(service => service.Build is not null && (continuous || service.Build.Context is not null))
             .Select(service => new BuildContextWatcher.Registration(service.Name,
                 Path.Combine(project.WorkingDirectory,
                     service.Build!.Context ?? service.Build.ContextDirectory ?? ".")))
             .ToList();
-        await foreach (var change in BuildContextWatcher.ObserveAsync(registrations, cancellationToken: cancellationToken))
+        await foreach (var change in BuildContextWatcher.ObserveAsync(registrations, continuous, cancellationToken: cancellationToken))
             yield return change;
     }
 
@@ -899,9 +901,9 @@ public sealed partial class ComposeService : IComposeService
         return Task.FromResult(sb.ToString());
     }
 
-    /// <summary>Renders the selected services as normalized YAML alongside the project summary.</summary>
+    /// <summary>Returns a project summary, with normalized YAML only on explicit request.</summary>
     /// <remarks>
-    /// Generates an in-memory snapshot of fields retained by the loader, including resolved service
+    /// <see cref="ComposeGenerateOptions.IncludeRenderedYaml"/> includes a snapshot with resolved service
     /// environment values and volume options. Unmodeled source fields cannot be reconstructed.
     /// Does not inspect Docker resources or write files.
     /// </remarks>
@@ -909,18 +911,20 @@ public sealed partial class ComposeService : IComposeService
     {
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
-        if (options?.Containers is { Count: > 0 })
+        var render = options?.IncludeRenderedYaml == true;
+        // Summary-only callers historically supplied Containers without a Docker lookup.
+        if (render && options?.Containers is { Count: > 0 })
             throw new NotSupportedException("GenerateAsync renders loaded services and cannot inspect container names or IDs. Use Services to select service names.");
         if (options?.ProjectName is { } projectName)
             ArgumentException.ThrowIfNullOrWhiteSpace(projectName);
         var project = LoadProjectInternal(context);
         var services = SelectConfigurationServices(project, context.Profiles, options?.Services);
         var name = options?.ProjectName ?? context.ProjectName;
-        var yaml = ComposeConfigRenderer.Render(project, services, name, cancellationToken);
+        var yaml = render ? ComposeConfigRenderer.Render(project, services, name, cancellationToken) : null;
         return Task.FromResult(new ComposeProjectConfig
         {
             Name = name,
-            WorkingDirectory = project.WorkingDirectory,
+            WorkingDirectory = render ? project.WorkingDirectory : context.WorkingDirectory,
             ConfigFiles = [context.ComposeFileName],
             Services = services.Select(service => service.Name).ToList(),
             Networks = project.Networks.ToList(),

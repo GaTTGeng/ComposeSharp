@@ -31,7 +31,11 @@ compose.yml / .env / env_file
       Docker 容器、网络、卷与项目标签
 ```
 
-短格式和长格式端口映射会保留显式 IPv4、IPv6 主机地址、TCP/UDP/SCTP 协议和多个主机绑定。目标端口范围会展开为独立绑定；单个目标端口的发布范围交由 Docker 从中分配端口。省略发布端口或将其设为零时由 Docker 动态分配。省略主机 IP 时使用 Docker 网络默认绑定地址，可能会在所有接口上暴露端口；需要仅绑定回环地址时请指定 `127.0.0.1` 或 `::1`。`PortAsync` 返回所选运行中容器和协议的第一个绑定。加载时会拒绝无效范围、同一服务内冲突的固定主机端口、同时使用 host 网络模式和端口，以及不支持的长格式选项。Windows Docker NAT 不支持单个目标端口的发布范围；连接 Windows daemon 时会在创建资源之前拒绝该配置。端口名称会保留在配置快照中；不支持 Swarm `mode`、`app_protocol` 等其他长格式选项。
+**端口发布。** 与 3.0.0 一样，`ports: ["80"]` 仅声明容器端口，不要求 Docker 将其发布到宿主机。`{target: 80}` 也一样，即使另填了 `host_ip`，只要省略 `published` 就不会创建主机绑定。这是 ComposeSharp 的默认行为，其他 Compose 实现可能不同。
+
+需要动态分配主机端口时，请显式写成 `"127.0.0.1:0:80"` 或 `{target: 80, published: "0", host_ip: "127.0.0.1"}`。需要固定主机端口时可写成 `"127.0.0.1:8080:80"`。发布时若省略主机 IP，Docker 将使用网络默认绑定地址，可能监听所有网络接口。`PortAsync` 返回所选运行中容器和协议的第一个绑定；端口未发布时抛出 `InvalidOperationException`。
+
+短格式和长格式端口映射会保留显式 IPv4、IPv6 主机地址、TCP/UDP/SCTP 协议和多个主机绑定。目标端口范围会展开为独立端口；单个目标端口的发布范围交由 Docker 从中分配端口。加载时会拒绝无效范围、同一服务内冲突的固定主机端口、同时使用 host 网络模式和端口，以及不支持的长格式选项。Windows Docker NAT 不支持单个目标端口的发布范围；连接 Windows daemon 时会在创建资源之前拒绝该配置。端口名称会保留在配置快照中；不支持 Swarm `mode`、`app_protocol` 等其他长格式选项。
 
 Loader 会寻找 `docker-compose.yml`、`compose.yml`、`compose.yaml` 或 `docker-compose.yaml`，读取 `.env` 和服务的 `env_file`，再展开 YAML 中的变量。解析结果包含镜像、build、命令、环境、端口、卷、网络、健康检查、重启策略、profiles、labels、logging、capabilities、资源限制以及部分 `deploy` 字段。
 
@@ -135,7 +139,7 @@ foreach (var volume in preview.Volumes)
 | 项目生命周期 | 创建项目网络，创建/启动/删除带标签的容器，列举项目容器，按需删除网络和卷，并通过 Docker Engine 构建已选择的服务。 |
 | 服务控制 | start、stop、restart、pause、unpause、kill、remove、run、exec、attach、pull、push、scale、wait 和端口查询。 |
 | 观察 | 容器、镜像、卷、日志、项目列表及其容器聚合状态（Docker 默认容器列表中不包含的项目需设置 `All`）、`TopAsync` 进程清单，以及 `VizAsync` 输出的 DOT 依赖图。 |
-| 事件与文件变化 | `EventsAsync` 订阅按项目标签过滤的 Docker 事件流；`WatchAsync` 同时持续监听选中服务的 build context，以发生变化的绝对路径发出 `rebuild` 通知，共享 context 的每个服务都会收到通知。它不会启动服务、重建或同步文件。 |
+| 事件与文件变化 | `EventsAsync` 订阅按项目标签过滤的 Docker 事件流；`WatchAsync` 默认只向显式指定 build context 的服务报告首次变化，所有服务都收到通知后结束。共享 context 的每个服务都会收到通知。它不会启动服务、重建或同步文件。 |
 
 请特别留意以下事实：
 
@@ -145,9 +149,9 @@ foreach (var volume in preview.Volumes)
 - `CommitAsync` 使用 Docker Engine commit 接口，并返回记录到新镜像上的镜像引用。它会应用 author、message、Dockerfile 风格的 `Changes`、`Pause`，并支持用 `ComposeCommitOptions.Index` 选择副本。
 - `TopAsync` 使用 Docker Engine 进程列表 API，为每个运行中的服务容器返回一份进程清单；非运行中的容器会被省略。
 - `WaitAsync` 会返回每个等待容器的退出码。汇总字段 `Code` 按容器 ID 的 ordinal 顺序选择第一个非零退出码，不受各 wait 的完成顺序影响。
-- `GenerateAsync` 返回项目摘要和 `ComposeProjectConfig.RenderedYaml`，后者是加载器保留字段的规范化快照。`ComposeGenerateOptions.Services` 按服务名选择服务（可包含未激活 profile 的服务）；空列表不选择任何服务，未知名称会报错。`ProjectName` 只改变输出名称。非空的旧 `Containers` 选项会抛出异常，因为生成操作不会检查 Docker 容器。`LoadProject` 仍返回摘要，不包含渲染后的 YAML。
-- 生成的 YAML 包含已解析的服务环境变量，`env_file` 的值会合并到 `environment`，因此可能包含秘密值。卷驱动选项也可能包含敏感信息。绑定挂载路径已转换为绝对路径，其他相对路径仍以源 Compose 文件目录为基准。未建模字段以及名称之外的网络、配置和密钥定义无法恢复。加载器特有的 deploy 结构会被保留，因此这是模型快照，不等同于完整的 Compose CLI 配置输出。该操作不会写入文件。详细语义见[生成与监听契约](docs/generate-watch.md)。
-- `WatchAsync` 持续报告创建、写入、删除和重命名通知，直到取消或释放枚举器。系统通知可能重复；不同 context 的到达顺序由文件系统决定，共享 context 的服务通知按服务名的 ordinal 顺序发出。没有 build 定义的服务会被忽略；没有选中的 build 服务时立即结束。未知服务、缺失 context、监听失败和缓冲区溢出会报错。取消会抛出取消异常，不会产生虚假的变化事件。`NoUp` 和 `Quiet` 作为兼容选项不执行操作；`Prune = true` 会抛出异常。监听不会解释 `develop.watch` 或 `.dockerignore`。
+- `GenerateAsync` 默认与 `LoadProject` 一样只返回项目摘要。显式设置 `ComposeGenerateOptions.IncludeRenderedYaml = true` 后，结果中的 `ComposeProjectConfig.RenderedYaml` 才会包含 YAML 快照。`Services` 按服务名选择服务（可包含未激活 profile 的服务）；空列表不选择任何服务，未知名称会报错。`ProjectName` 只改变输出名称。与 3.0.0 一样，摘要模式会忽略旧版 `Containers` 选项。渲染 YAML 时不会查询 Docker 容器，因此会拒绝非空的容器列表。
+- 生成的 YAML 包含已解析的服务环境变量，`env_file` 的值会合并到 `environment`，因此可能包含秘密值。卷驱动选项也可能包含敏感信息。记录或分享渲染结果前，请检查整个返回对象。绑定挂载路径已转换为绝对路径，其他相对路径仍以源 Compose 文件目录为基准。未建模字段以及名称之外的网络、配置和密钥定义无法恢复。加载器特有的 deploy 结构会被保留，因此这是模型快照，不等同于完整的 Compose CLI 配置输出。该操作不会写入文件。详细语义见[生成与监听契约](docs/generate-watch.md)。
+- `WatchAsync` 并发监听符合条件的 context。默认每个服务只收到一次 `rebuild` 通知，路径为 context 目录的绝对路径。枚举会等待每个监听目录发生变化，如果某些目录可能一直不变，请传入取消令牌。设置 `ComposeWatchOptions.Continuous = true` 后，也会监听隐式 build context，并持续报告创建、写入、删除和重命名条目的绝对路径，直到取消或释放枚举器。此模式下系统通知可能重复。不同 context 的到达顺序由文件系统决定，共享 context 的服务通知按服务名的 ordinal 顺序发出。没有符合条件的服务时，两种模式都会立即结束。未知服务、缺失 context、监听失败和缓冲区溢出会报错。取消会抛出取消异常，不会产生虚假的变化事件。`NoUp` 和 `Quiet` 作为兼容选项不执行操作；`Prune = true` 会抛出异常。监听不会解释 `develop.watch` 或 `.dockerignore`。
 - `PublishAsync` 会把每个被选中服务的镜像打成 `repository:serviceName`，并使用 `ComposeProjectContext.RegistryAuth` 推送；返回值为每个服务一条 `PublishResult`，分别记录 tag 与 push 结果，不会在第一个失败处中断。`ComposePublishOptions` 中的 `ResolveImageDigests`、`WithEnvironment`、`OcIVersion` 和 `InsecureRegistry` 尚未应用。
 - `LoadMerged` 按字段逐步合并后置文件：标量由后置值覆盖，映射递归合并，列表追加；服务资源、`command` 和 `entrypoint` 有明确的替换规则。它仍不是 Docker Compose 的完整合并算法；精确规则和不支持的 YAML 标签见[合并语义](docs/merge-semantics.md)。
 - `ComposeProjectContext.Profiles` 会在加载项目，以及面向服务的生命周期、检查、镜像、日志、事件和 watch 操作中统一选择服务：未配置 `profiles` 的服务始终会被选择；配置了 profile 的服务会在任一 profile 被激活时被选择。显式指定服务的操作即使未激活该服务的 profile，也可以选择它；选择结果为空时不会退化成操作项目中的全部容器。

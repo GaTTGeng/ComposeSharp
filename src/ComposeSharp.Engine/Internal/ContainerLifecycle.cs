@@ -424,11 +424,15 @@ internal sealed class ContainerLifecycle
         var result = new Dictionary<string, IList<PortBinding>>();
         foreach (var port in ports)
         {
+            // Omission exposes only the container port. Docker interprets an empty
+            // host binding as dynamic publication, so emit it only for explicit zero.
+            if (string.IsNullOrEmpty(port.HostPort)) continue;
+            var hostPort = port.HostPort == "0" ? string.Empty : port.HostPort;
             if (!result.TryGetValue(port.ContainerPort, out var bindings))
                 result[port.ContainerPort] = bindings = new List<PortBinding>();
-            if (bindings.Any(binding => binding.HostPort == (port.HostPort ?? string.Empty) && binding.HostIP == port.HostIp))
+            if (bindings.Any(binding => binding.HostPort == hostPort && binding.HostIP == port.HostIp))
                 continue;
-            bindings.Add(new PortBinding { HostPort = port.HostPort ?? string.Empty, HostIP = port.HostIp });
+            bindings.Add(new PortBinding { HostPort = hostPort, HostIP = port.HostIp });
         }
         return result.Count == 0 ? null : result;
     }

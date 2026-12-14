@@ -21,7 +21,7 @@ public sealed class DependencyConditionsTests
         {
             WorkingDirectory = Fixture, ComposeFileName = "compose.yaml", ProjectName = "test",
             ValidationMode = ComposeValidationMode.Strict, Profiles = ["extra"]
-        });
+        }, new ComposeGenerateOptions { IncludeRenderedYaml = true });
         var directory = Directory.CreateTempSubdirectory();
         try
         {
