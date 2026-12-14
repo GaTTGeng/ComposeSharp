@@ -61,7 +61,7 @@ Dependency-aware startup retains short and long `depends_on` syntax, waits for r
 
 The field audit reports value-free diagnostics for unknown, unsupported, and partially applied Compose fields, including explicit empty command overrides and daemon-dependent defaults. Callers can inspect them through `LoadProject` or `GenerateAsync`, or select strict validation to reject the configuration before Docker Engine operations. See the [field matrix](compose-field-matrix.md) for diagnostic coverage and each field's actual behavior.
 
-Port declarations support short and selected long syntax, ranges, dynamic publication and multiple bindings. Multi-file loading resolves duplicate port keys in each document before merging; see [merge semantics](merge-semantics.md). Unsupported port options are rejected before Docker operations; the field matrix documents the binding defaults and remaining limits.
+Port declarations support short and selected long syntax, ranges, explicit dynamic publication with `0` and multiple bindings. Omitting the host port keeps the target exposed only. Multi-file loading resolves duplicate port keys in each document before merging; see [merge semantics](merge-semantics.md). Unsupported port options are rejected before Docker operations; the field matrix documents the binding defaults and remaining limits.
 
 The concrete `ComposeService` offers an [offline teardown preview](compose-field-matrix.md#offline-teardown-preview) from supplied container and volume snapshots. It does not report the results of `DownAsync`.
 

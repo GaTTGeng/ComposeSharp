@@ -22,7 +22,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `DownAsync` reverses the selected dependency order. `RestartAsync` propagates explicit restarts to running dependents with `restart: true` unless `NoDeps` is set. Empty service selections no longer target every service in either operation.
 - Service mounts now distinguish binds, named and anonymous volumes, and tmpfs. Bind sources resolve from the first file and must already exist. Project volumes apply driver, options and labels; unsupported mount settings fail at load time instead of silently changing meaning.
 
-- Port declarations support long syntax, ranges and multiple host bindings.
+- Port declarations support long syntax, ranges and multiple host bindings. As in 3.0.0, omitting the host port exposes the target without publishing it. To request dynamic publication, specify `0` explicitly, for example `127.0.0.1:0:80`; publishing without a host IP may bind all interfaces.
 - `ComposeFileMerger.MergeWithEnv` now applies explicit interpolation overrides per call without mutating process-wide environment variables, honors platform-specific key matching, and preserves runtime-specific empty-value behavior.
 - `ListAsync` derives project status from all labeled containers and follows Docker's default container listing for project inclusion unless `All` is enabled.
 - `WatchAsync` continuously monitors selected build contexts together, fans out shared-context changes, and reports missing contexts and watcher failures; unsupported pruning and container-based generation selections now fail explicitly.
@@ -63,10 +63,6 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `UpAsync` and `CreateAsync` preserve retained one-off containers while reconciling dependency services.
 - Dependency readiness waits while a container is paused or restarting, even when Docker reports it as running.
 - Canceling `WatchAsync` propagates cancellation without emitting a false rebuild notification.
-
-### Breaking changes
-
-- Port declarations without a published host port now request a dynamically assigned host port instead of exposing the container port without publishing it; Docker's default host address may listen on all interfaces.
 
 ## [3.0.0] - 2026-10-09
 

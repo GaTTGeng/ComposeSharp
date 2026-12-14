@@ -86,6 +86,15 @@ public sealed class ServiceReconciliationPlannerTests
     }
 
     [Fact]
+    public void FingerprintDistinguishesAnExposedTargetFromAbsentAndDynamicallyPublishedPorts()
+    {
+        var exposed = App with { Ports = [new ComposePort(null, "53/udp", "udp")] };
+        Assert.NotEqual(Fingerprint(exposed), Fingerprint(App with { Ports = [] }));
+        Assert.NotEqual(Fingerprint(exposed), Fingerprint(App with { Ports = [new ComposePort("0", "53/udp", "udp")] }));
+        Assert.Equal(Fingerprint(exposed), Fingerprint(exposed with { Ports = [exposed.Ports[0], exposed.Ports[0]] }));
+    }
+
+    [Fact]
     public void EffectiveRequestChanges_AreDetectedIndividually()
     {
         var changes = new[]

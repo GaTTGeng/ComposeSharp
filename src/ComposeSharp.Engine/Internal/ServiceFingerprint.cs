@@ -26,6 +26,11 @@ internal static class ServiceFingerprint
         var request = ContainerLifecycle.BuildCreateParameters(projectName, project, service, string.Empty,
             service.Labels.ToDictionary());
         var host = request.HostConfig;
+        // An empty binding list means exposed only. Explicit dynamic publication
+        // instead has a binding with an empty host port in the create request.
+        var ports = host.PortBindings?.ToDictionary() ?? [];
+        foreach (var target in request.ExposedPorts.Keys)
+            ports.TryAdd(target, []);
         // A fixed schema avoids hashing unrelated Docker model defaults. Sort maps
         // ordinally; keep meaningful sequences (including duplicate env keys) stable.
         var input = JsonSerializer.SerializeToUtf8Bytes(new
@@ -53,9 +58,7 @@ internal static class ServiceFingerprint
                 NoCopy = mount.VolumeOptions?.NoCopy,
                 SizeBytes = mount.TmpfsOptions?.SizeBytes
             }),
-            // Binding keys also determine ExposedPorts. Use requested host ports,
-            // not dynamically assigned ports from the current container.
-            Ports = host.PortBindings?.OrderBy(pair => pair.Key, StringComparer.Ordinal),
+            Ports = ports.Count == 0 ? null : ports.OrderBy(pair => pair.Key, StringComparer.Ordinal),
             Dependencies = service.DependsOn.Select(name => new
             {
                 Name = name,
