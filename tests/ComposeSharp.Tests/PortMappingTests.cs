@@ -152,7 +152,7 @@ public sealed class PortMappingTests : IDisposable
             ProjectName = "ports",
             WorkingDirectory = _directory,
             ComposeFileName = "compose.yaml"
-        });
+        }, new ComposeGenerateOptions { IncludeRenderedYaml = true });
         File.WriteAllText(Path.Combine(_directory, "generated.yaml"), snapshot.RenderedYaml);
         var reloaded = Assert.Single(loader.Load(_directory, "generated.yaml").Services).Ports;
         Assert.Equal(["0", null], reloaded.Select(port => port.HostPort));

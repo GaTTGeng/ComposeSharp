@@ -2,19 +2,20 @@
 
 ## GenerateAsync
 
-`GenerateAsync` reads the local Compose project and returns `ComposeProjectConfig` with both the existing summary and `RenderedYaml`. It requires no Docker connection and writes no files. `LoadProject` remains a summary operation and leaves `RenderedYaml` null.
+`GenerateAsync` returns a local project summary by default, as in 3.0.0. Both the default call and `LoadProject` leave `RenderedYaml` null. Neither operation connects to Docker or writes files. To include a YAML snapshot, set `ComposeGenerateOptions.IncludeRenderedYaml` explicitly. The rendered result may contain sensitive values, including when logged or serialized as a whole.
 
 ```csharp
 var generated = await service.GenerateAsync(context,
     new ComposeGenerateOptions
     {
+        IncludeRenderedYaml = true,
         ProjectName = "preview",
         Services = ["web"]
     }, cancellationToken);
-Console.WriteLine(generated.RenderedYaml);
+var yaml = generated.RenderedYaml; // Review before sharing; avoid logging the result.
 ```
 
-Generation uses active profiles when `Services` is null. Explicit service names bypass profile filtering; an empty list selects no services, and unknown names throw. Selecting services does not add their dependencies. Short `depends_on` lists stay lists; long entries retain `condition`, `required` and `restart` with defaults made explicit. The output name override affects only the returned summary and YAML, and does not change resource ownership. Nonempty legacy `Containers` selections throw `NotSupportedException`; migrate to `Services` for configuration selection. Generation does not reconstruct configuration from containers.
+Generation uses active profiles when `Services` is null. Explicit service names bypass profile filtering; an empty list selects no services, and unknown names throw. Selecting services does not add their dependencies. Short `depends_on` lists stay lists; long entries retain `condition`, `required` and `restart` with defaults made explicit. The output name override affects only the returned summary and YAML, and does not change resource ownership. Summary-only results preserve the context’s working directory; rendered results report the resolved Compose file directory for relative paths. Summary-only calls ignore legacy `Containers`, which never filtered the summary in 3.0.0. With YAML enabled, nonempty `Containers` selections throw `NotSupportedException`; use `Services` to restrict service selection. Generation does not reconstruct configuration from containers.
 
 The YAML is a normalized snapshot of the loader's typed model. Service fields, build and healthcheck settings, retained deploy values, and top-level resource names are rendered. Environment interpolation has already occurred, and `env_file` values are folded into `environment` rather than keeping an external file reference. Service mounts are rendered in long syntax with absolute bind sources; managed volume declarations retain drivers, options and labels. External declarations retain `external: true` and any explicit `name`; service mounts still reference the logical key. Resolved environment values and volume driver options may contain secrets. Other relative paths remain relative to the original Compose file directory; moving the output changes how relative paths resolve.
 
