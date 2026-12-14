@@ -15,7 +15,7 @@ public sealed class TargetedStartupTests
     public void ExplicitTargets_ExcludeDirectTransitiveAndProfileDependencies()
     {
         var project = Load();
-        var app = Assert.Single(DependencyOrderPlanner.PlanLifecycleStartup(project, ["extra"], ["APP", "app"]));
+        var app = Assert.Single(DependencyOrderPlanner.PlanLifecycleStartup(project, ["extra"], ["app", "app"]));
         Assert.Same(project.Services[0], app);
         Assert.Equal(["api", "cache", "missing"], app.DependsOn);
 
@@ -26,10 +26,37 @@ public sealed class TargetedStartupTests
     }
 
     [Fact]
+    public void ExplicitTargets_OnlyExactNamesSelectActiveOrProfiledServices()
+    {
+        var project = Load();
+        var selected = DependencyOrderPlanner.PlanLifecycleStartup(project, null, ["app", "Api", "CACHE"]);
+        Assert.Equal("app", Assert.Single(selected).Name);
+        Assert.Empty(DependencyOrderPlanner.PlanLifecycleStartup(project, ["extra"], ["APP", "Cache"]));
+        Assert.Equal(["cache", "app"], DependencyOrderPlanner.PlanLifecycleStartup(
+            project, null, ["app", "CACHE", "cache"]).Select(item => item.Name));
+        Assert.Contains("absent", Assert.Throws<InvalidOperationException>(() =>
+            DependencyOrderPlanner.PlanLifecycleStartup(project, null, ["app", "CACHE", "absent"])).Message);
+    }
+
+    [Fact]
+    public async Task CaseVariantsAlone_DoNotContactDockerOrProvisionInfrastructure()
+    {
+        var service = new ComposeService();
+        var context = new ComposeProjectContext
+        {
+            ProjectName = "case-variants", WorkingDirectory = Fixture, ComposeFileName = "compose.yaml",
+            SocketPath = "npipe://./pipe/compose-sharp-validation-test-missing"
+        };
+        await service.UpAsync(context, new ComposeUpOptions { Services = ["APP", "Cache"] });
+        await service.CreateAsync(context, new ComposeCreateOptions { Services = ["APP", "Cache"] });
+        await service.StartAsync(context, new ComposeStartOptions { Services = ["APP", "Cache"] });
+    }
+
+    [Fact]
     public void ExplicitTargets_OrderOnlySelectedEdgesAndPreserveConditionsAndPeerOrder()
     {
         var selected = DependencyOrderPlanner.PlanLifecycleStartup(
-            Load(), null, ["cache", "APP", "api", "db"]);
+            Load(), null, ["cache", "app", "api", "db"]);
         Assert.Equal(["db", "api", "cache", "app"], selected.Select(service => service.Name));
         Assert.Equal("service_healthy", selected[1].DependencyOptions["db"].Condition);
         Assert.False(selected[3].DependencyOptions["cache"].Required);

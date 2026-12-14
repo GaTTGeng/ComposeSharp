@@ -7,7 +7,7 @@ namespace ComposeSharp.Api;
 /// <summary>Options for starting already-created containers.</summary>
 public sealed record ComposeStartOptions
 {
-    /// <summary>Only the named services, without adding dependencies. Null selects all active services; an empty list selects none.</summary>
+    /// <summary>Only exact, case-sensitive service names, without adding dependencies. Null selects all active services; an empty list selects none.</summary>
     public IReadOnlyList<string>? Services { get; init; }
 
     /// <summary>Receives output from the started containers; null does not attach.</summary>

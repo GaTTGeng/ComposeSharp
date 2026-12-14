@@ -124,13 +124,16 @@ public class CrossPlatformDockerIntegrationTests
             var database = Assert.Single(await service.PsAsync(context), item => item.Service == "database");
             await service.StopAsync(context, new ComposeStopOptions { TimeoutSeconds = 2 });
 
-            await service.UpAsync(context, new ComposeUpOptions { Services = ["app"], DependencyWaitTimeoutSeconds = 3 });
+            // The case variant is not the declared service name and must not
+            // broaden this selection or prevent the valid target from starting.
+            string[] targets = ["app", "DataBase"];
+            await service.UpAsync(context, new ComposeUpOptions { Services = targets, DependencyWaitTimeoutSeconds = 3 });
             await AssertOnlyAppRunningAsync();
             await service.StopAsync(context, new ComposeStopOptions { Services = ["app"], TimeoutSeconds = 2 });
-            await service.CreateAsync(context, new ComposeCreateOptions { Services = ["app"], DependencyWaitTimeoutSeconds = 3 });
+            await service.CreateAsync(context, new ComposeCreateOptions { Services = targets, DependencyWaitTimeoutSeconds = 3 });
             await AssertOnlyAppRunningAsync();
             await service.StopAsync(context, new ComposeStopOptions { Services = ["app"], TimeoutSeconds = 2 });
-            await service.StartAsync(context, new ComposeStartOptions { Services = ["app"], DependencyWaitTimeoutSeconds = 3 });
+            await service.StartAsync(context, new ComposeStartOptions { Services = targets, DependencyWaitTimeoutSeconds = 3 });
             await AssertOnlyAppRunningAsync();
 
             async Task AssertOnlyAppRunningAsync()

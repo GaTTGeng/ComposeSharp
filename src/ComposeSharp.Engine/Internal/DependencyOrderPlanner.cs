@@ -49,9 +49,12 @@ internal static class DependencyOrderPlanner
     {
         if (requested is null) return PlanStartup(project, profiles, null);
 
+        // Keep the graph's unknown-name check separate from the lifecycle filter.
+        // A case variant is a known graph name but never selects a container.
         var eligible = Eligible(project, profiles, requested);
-        var selected = ValidateSelection(eligible, requested, out _);
-        return OrderSelected(eligible.Where(service => selected.Contains(service.Name)).ToList());
+        ValidateSelection(eligible, requested, out _);
+        var targets = requested.ToHashSet(StringComparer.Ordinal);
+        return OrderSelected(eligible.Where(service => targets.Contains(service.Name)).ToList());
     }
 
     private static HashSet<string> ValidateSelection(

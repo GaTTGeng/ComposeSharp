@@ -30,7 +30,8 @@ public interface IComposeService
     /// or healthy replicas when an effective Docker health check exists, including one from the image.
     /// Long syntax requires all regular replicas to be running (<c>service_started</c>, the default),
     /// healthy (<c>service_healthy</c>) or exited with code zero (<c>service_completed_successfully</c>).
-    /// Unknown targets and cycles within the selection fail before resource creation.
+    /// With a Compose file, explicit names match exactly. A case-only mismatch selects nothing
+    /// for that name; unknown targets and cycles within the selection fail before resource creation.
     /// Full-project startup also rejects missing or inactive required dependencies.
     /// Optional dependency unavailability or timeout produces a warning instead of blocking startup.
     /// Cancellation and unexpected Docker errors still propagate.
@@ -52,7 +53,8 @@ public interface IComposeService
     Task CreateAsync(ComposeProjectContext context, ComposeCreateOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Starts already-created containers of the project's services in dependency order.</summary>
-    /// <remarks>With a Compose file, applies the same selection rules and dependency conditions as <see cref="UpAsync"/>.</remarks>
+    /// <remarks>With a Compose file, applies the same selection rules and dependency conditions as <see cref="UpAsync"/>.
+    /// If the file is missing and no profiles are active, names pass unchanged to Docker service-label filters.</remarks>
     Task StartAsync(ComposeProjectContext context, ComposeStartOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Stops running containers of the project's services.</summary>

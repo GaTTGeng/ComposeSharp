@@ -86,6 +86,7 @@ public sealed partial class ComposeService : IComposeService
 
         // Validate and order selected services before creating any project resources.
         var targetServices = DependencyOrderPlanner.PlanLifecycleStartup(project, context.Profiles, options?.Services);
+        if (options?.Services is not null && targetServices.Count == 0) return;
         var servicesByName = targetServices.ToDictionary(service => service.Name, StringComparer.OrdinalIgnoreCase);
         var dependencyTimeout = GetDependencyWaitTimeout(options?.DependencyWaitTimeoutSeconds);
         await ValidatePublishedPortRangesAsync(client, project, targetServices.Select(service => service.Name), cancellationToken);
@@ -181,6 +182,7 @@ public sealed partial class ComposeService : IComposeService
         using var client = _clientFactory.CreateClient(context.SocketPath);
         // Validate and order selected services before creating any project resources.
         var targetServices = DependencyOrderPlanner.PlanLifecycleStartup(project, context.Profiles, options?.Services);
+        if (options?.Services is not null && targetServices.Count == 0) return;
         var servicesByName = targetServices.ToDictionary(service => service.Name, StringComparer.OrdinalIgnoreCase);
         var dependencyTimeout = GetDependencyWaitTimeout(options?.DependencyWaitTimeoutSeconds);
         await ValidatePublishedPortRangesAsync(client, project, targetServices.Select(service => service.Name), cancellationToken);
@@ -234,6 +236,7 @@ public sealed partial class ComposeService : IComposeService
         }
 
         var targetServices = DependencyOrderPlanner.PlanLifecycleStartup(project, context.Profiles, options?.Services);
+        if (options?.Services is not null && targetServices.Count == 0) return;
         var servicesByName = targetServices.ToDictionary(service => service.Name, StringComparer.OrdinalIgnoreCase);
         var dependencyTimeout = GetDependencyWaitTimeout(options?.DependencyWaitTimeoutSeconds);
         foreach (var service in targetServices)
