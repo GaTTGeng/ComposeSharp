@@ -7,7 +7,7 @@
 namespace ComposeSharp.Api;
 
 /// <summary>
-/// Loaded Compose project summary and, when generated, a normalized YAML snapshot within the project scope.
+/// Loaded Compose project summary and, when requested, a normalized YAML snapshot within the project scope.
 /// </summary>
 public sealed record ComposeProjectConfig
 {
@@ -42,7 +42,7 @@ public sealed record ComposeProjectConfig
     /// <summary>Environment values resolved for the project, if requested.</summary>
     public IReadOnlyDictionary<string, string> Environment { get; init; } = new Dictionary<string, string>();
 
-    /// <summary>Normalized YAML generated from the loader's retained project model; null for summary-only loads.</summary>
+    /// <summary>Normalized YAML, or null unless <see cref="ComposeGenerateOptions.IncludeRenderedYaml"/> is enabled.</summary>
     /// <remarks>
     /// This is a snapshot of the loader's supported model, not a full Compose Specification
     /// serialization. The loader does not retain every source field or top-level resource option;

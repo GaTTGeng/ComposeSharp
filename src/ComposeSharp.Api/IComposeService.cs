@@ -177,9 +177,10 @@ public interface IComposeService
     /// <summary>Renders the project's service dependency graph as Graphviz DOT text.</summary>
     Task<string> VizAsync(ComposeProjectContext context, CancellationToken cancellationToken = default);
 
-    /// <summary>Returns the project summary and a normalized YAML snapshot of selected services.</summary>
+    /// <summary>Returns a project summary and optionally a normalized YAML snapshot of selected services.</summary>
     /// <remarks>
-    /// <see cref="ComposeProjectConfig.RenderedYaml"/> contains fields retained by the loader after
+    /// <see cref="ComposeProjectConfig.RenderedYaml"/> is null by default. If
+    /// <see cref="ComposeGenerateOptions.IncludeRenderedYaml"/> is enabled, it contains fields retained after
     /// interpolation and env_file resolution, including potentially sensitive environment values and
     /// volume driver options. Unmodeled source fields are omitted. Generation uses active profiles
     /// unless services are explicitly selected, and does not inspect Docker resources or write files.

@@ -12,7 +12,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `LoadProject` and `GenerateAsync` expose value-free diagnostics for unknown, unsupported, and partially applied Compose fields; strict validation rejects them before Docker Engine operations.
 - `UpAsync`, `CreateAsync`, and `StartAsync` honor long-form `depends_on` conditions for running, healthy and successfully completed replicas, with optional dependencies and per-dependency timeouts. Missing or inactive required dependencies and cycles fail before resource creation. Short syntax retains its effective health-check behavior.
 - `GenerateAsync` preserves long-form dependency conditions and flags. Invalid conditions fail validation before Docker access.
-- `GenerateAsync` returns a normalized YAML snapshot of selected loaded services alongside the project summary, with service selection and an output project-name override.
+- `GenerateAsync` keeps its summary-only default. Set `ComposeGenerateOptions.IncludeRenderedYaml` to include a normalized snapshot with potentially sensitive resolved values. Both modes support service selection and an output project-name override. Legacy `Containers` selections are ignored for summaries and rejected when nonempty for YAML rendering.
 - Service mounts can reference existing `external: true` volumes by their logical key or explicit Docker `name`. ComposeSharp checks availability before provisioning, preserves external references in generated YAML and retains them during teardown with the Compose file present.
 - `TopAsync` returns real process listings for running project service containers through the Docker Engine process-list API.
 - `ComposeEventsOptions.OnSubscribed` signals when the Docker event subscription has been issued so callers can avoid racing lifecycle operations against the stream.
@@ -25,7 +25,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Port declarations support long syntax, ranges and multiple host bindings. As in 3.0.0, omitting the host port exposes the target without publishing it. To request dynamic publication, specify `0` explicitly, for example `127.0.0.1:0:80`; publishing without a host IP may bind all interfaces.
 - `ComposeFileMerger.MergeWithEnv` now applies explicit interpolation overrides per call without mutating process-wide environment variables, honors platform-specific key matching, and preserves runtime-specific empty-value behavior.
 - `ListAsync` derives project status from all labeled containers and follows Docker's default container listing for project inclusion unless `All` is enabled.
-- `WatchAsync` continuously monitors selected build contexts together, fans out shared-context changes, and reports missing contexts and watcher failures; unsupported pruning and container-based generation selections now fail explicitly.
+- `WatchAsync` continuously monitors selected build contexts together, fans out shared-context changes, and reports missing contexts and watcher failures; unsupported pruning fails explicitly.
 - `EventsAsync` now consumes the Docker event stream filtered by the project label instead of polling container state on an interval.
 
 ### Fixed
