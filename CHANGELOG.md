@@ -30,6 +30,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `ComposeSharp.DependencyInjection` now uses Microsoft.Extensions abstractions with native .NET 8, 9 and 10 assets, avoiding unsupported-framework warnings for .NET 8 and 9 consumers.
 - Multi-file loading now keeps the last service mount for each container target at its first position, even in the base file or a list first introduced by an overlay. Single-file loading still rejects duplicate targets.
 - Multi-file loading retains distinct long-form port mappings and matches equivalent short and long declarations. Duplicate bindings in the base file or a newly introduced port list now keep the last declaration in the first position.
 - Windows daemons reject unsupported published port ranges before project resources are created.
