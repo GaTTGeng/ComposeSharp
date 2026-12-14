@@ -25,7 +25,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Port declarations support long syntax, ranges and multiple host bindings. As in 3.0.0, omitting the host port exposes the target without publishing it. To request dynamic publication, specify `0` explicitly, for example `127.0.0.1:0:80`; publishing without a host IP may bind all interfaces.
 - `ComposeFileMerger.MergeWithEnv` now applies explicit interpolation overrides per call without mutating process-wide environment variables, honors platform-specific key matching, and preserves runtime-specific empty-value behavior.
 - `ListAsync` derives project status from all labeled containers and follows Docker's default container listing for project inclusion unless `All` is enabled.
-- `WatchAsync` continuously monitors selected build contexts together, fans out shared-context changes, and reports missing contexts and watcher failures; unsupported pruning fails explicitly.
+- `WatchAsync` now monitors contexts concurrently and notifies every service sharing a directory. It still reports the first change per explicit build context for each service by default. Set `ComposeWatchOptions.Continuous = true` to receive repeated entry paths, including for implicit contexts. Missing directories and watcher failures are reported. Unsupported pruning fails explicitly.
 - `EventsAsync` now consumes the Docker event stream filtered by the project label instead of polling container state on an interval.
 
 ### Fixed

@@ -43,7 +43,7 @@ Service-level `restart: on-failure:N` now preserves the Docker retry limit and r
 
 `GenerateAsync` returns a summary by default. Set `ComposeGenerateOptions.IncludeRenderedYaml` to include a normalized YAML snapshot of the retained model. It supports explicit service selection and an output project name, without Docker inspection or file writes. This is a subset model snapshot, not complete Compose CLI configuration output; see the [generation and watch contract](generate-watch.md).
 
-`WatchAsync` now continuously monitors selected build contexts together, reports changes for each associated service, and propagates cancellation and watcher failures. It remains a notification API: starting, rebuilding, synchronizing, pruning, and interpreting `develop.watch` are outside its contract.
+`WatchAsync` monitors contexts concurrently. It reports the first change per service with an explicit build context by default. `ComposeWatchOptions.Continuous` opts into ongoing entry notifications, including implicit contexts. Both modes propagate cancellation and watcher failures. It remains a notification API: starting, rebuilding, synchronizing, pruning, and interpreting `develop.watch` are outside its contract.
 
 ### Not a goal
 

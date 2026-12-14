@@ -790,11 +790,12 @@ public sealed partial class ComposeService : IComposeService
         });
     }
 
-    /// <summary>Continuously observes selected service build contexts and reports file changes.</summary>
+    /// <summary>Observes selected service build contexts and reports file changes.</summary>
     /// <remarks>
-    /// Reports absolute changed paths without starting services, rebuilding, synchronizing, or pruning.
-    /// All selected contexts are monitored concurrently. Shared contexts report each change for every
-    /// associated service. Filesystem notifications may repeat; cancellation ends the stream by throwing.
+    /// Reports one first change per service with an explicit build context, then completes.
+    /// Set <see cref="ComposeWatchOptions.Continuous"/> to include implicit contexts and report
+    /// changed entries until cancellation or disposal. Both modes observe shared contexts concurrently
+    /// without starting services, rebuilding, synchronizing, or pruning.
     /// </remarks>
     public async IAsyncEnumerable<WatchEvent> WatchAsync(ComposeProjectContext context, ComposeWatchOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
@@ -803,13 +804,14 @@ public sealed partial class ComposeService : IComposeService
         if (options?.Prune == true)
             throw new NotSupportedException("Pruning build artifacts is not supported by WatchAsync.");
         var project = LoadProjectInternal(context);
+        var continuous = options?.Continuous == true;
         var registrations = SelectConfigurationServices(project, context.Profiles, options?.Services)
-            .Where(service => service.Build is not null)
+            .Where(service => service.Build is not null && (continuous || service.Build.Context is not null))
             .Select(service => new BuildContextWatcher.Registration(service.Name,
                 Path.Combine(project.WorkingDirectory,
                     service.Build!.Context ?? service.Build.ContextDirectory ?? ".")))
             .ToList();
-        await foreach (var change in BuildContextWatcher.ObserveAsync(registrations, cancellationToken: cancellationToken))
+        await foreach (var change in BuildContextWatcher.ObserveAsync(registrations, continuous, cancellationToken: cancellationToken))
             yield return change;
     }
 
