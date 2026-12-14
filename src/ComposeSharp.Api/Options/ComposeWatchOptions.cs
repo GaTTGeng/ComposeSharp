@@ -17,6 +17,12 @@ public sealed record ComposeWatchOptions
     /// </summary>
     public IReadOnlyList<string>? Services { get; init; }
 
+    /// <summary>
+    /// Keep reporting changes until canceled or disposed, including builds with an implicit context.
+    /// By default, report the first change per service with an explicit build context, then finish.
+    /// </summary>
+    public bool Continuous { get; init; }
+
     /// <summary>Compatibility option with no effect because observation never starts the project.</summary>
     public bool NoUp { get; init; }
 

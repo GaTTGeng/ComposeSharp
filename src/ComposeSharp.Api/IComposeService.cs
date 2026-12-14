@@ -148,13 +148,14 @@ public interface IComposeService
     /// <summary>Waits for the project's containers to exit and collects their exit codes.</summary>
     Task<WaitResult> WaitAsync(ComposeProjectContext context, ComposeWaitOptions? options = null, CancellationToken cancellationToken = default);
 
-    /// <summary>Continuously reports build-context file changes for the project's selected services.</summary>
+    /// <summary>Reports build-context file changes for the project's selected services.</summary>
     /// <remarks>
-    /// Monitors selected contexts concurrently and reports absolute paths for create, write, delete,
-    /// and rename notifications. Shared contexts report each notification for every associated service.
-    /// Notifications may repeat and arrival order across contexts depends on the filesystem. Does not
-    /// start services, rebuild, synchronize, or interpret <c>develop.watch</c>. Missing contexts and watcher
-    /// failures throw; no build services completes immediately. Cancellation throws without a synthetic event.
+    /// By default, reports each service's explicit build-context directory once, on its first change,
+    /// and completes after all watched services have reported. Set <see cref="ComposeWatchOptions.Continuous"/>
+    /// to include implicit build contexts and receive repeated changes with absolute entry paths.
+    /// Monitors contexts concurrently; shared contexts notify every associated service. Missing directories
+    /// and watcher failures throw. No eligible services completes immediately. Cancellation throws without
+    /// a synthetic event. Does not start, rebuild, synchronize, or interpret <c>develop.watch</c>.
     /// </remarks>
     IAsyncEnumerable<WatchEvent> WatchAsync(ComposeProjectContext context, ComposeWatchOptions? options = null, CancellationToken cancellationToken = default);
 

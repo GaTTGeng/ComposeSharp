@@ -22,21 +22,24 @@ This snapshot inherits loader limitations from the [field matrix](compose-field-
 
 ## WatchAsync
 
-`WatchAsync` is a local file notification stream. It registers every selected build context before awaiting changes and monitors recursively until cancellation, disposal, or failure. It requires no Docker connection and never calls `UpAsync`.
+`WatchAsync` watches local directories recursively without Docker or `UpAsync`. It registers all eligible contexts before waiting for changes.
+
+- **First change (default):** Only services with an explicit build context are watched. Each reports its absolute context directory once in `WatchEvent.Path`. Enumeration completes after every watched service has reported. Pass a cancellation token to bound the wait if a context may never change.
+- **Continuous (`Continuous = true`):** Include builds without an explicit context, using `context_directory` or the Compose directory as a fallback. `Path` is the absolute path of the changed entry (the new path for a rename). Notifications may repeat until cancellation or disposal.
 
 ```csharp
 await foreach (var change in service.WatchAsync(context,
-    new ComposeWatchOptions { Services = ["web", "worker"] }, cancellationToken))
+    new ComposeWatchOptions { Services = ["web", "worker"], Continuous = true }, cancellationToken))
 {
     Console.WriteLine($"{change.ServiceName}: {change.Action} {change.Path}");
 }
 ```
 
-Each create, write, delete, or rename notification yields `Action = "rebuild"` with the absolute changed path. Rename reports the new path. This action is a suggestion for the caller, which decides whether and how to rebuild. Shared contexts produce notifications for every associated service, in ordinal service-name order for each filesystem notification. Notifications may repeat; ordering across contexts depends on the filesystem. No debounce or exactly-once guarantee is provided.
+Both modes report creates, writes, deletes and renames with `Action = "rebuild"`. The caller decides whether to rebuild. Services sharing a context receive notifications in ordinal service-name order. Ordering across contexts depends on the filesystem.
 
-Null `Services` uses active profiles. Explicit service names bypass profile filtering; an empty list observes nothing and unknown names throw. Services without a build definition are ignored. A build definition without an explicit context uses the Compose directory. Missing directories throw with service/path context before observation starts. No selected build contexts completes immediately.
+Null `Services` uses active profiles. Explicit service names bypass profile filtering; an empty list observes nothing and unknown names throw. Services without a build definition are ignored. Missing directories throw with service/path context before observation starts. If no contexts qualify, the stream completes immediately.
 
-The stream throws on watcher errors or overflow of its bounded 1,024-event queue, so callers can restart observation and reconcile rather than assume changes were delivered. Cancellation propagates an `OperationCanceledException` without a synthetic rebuild event. Disposing the iterator releases all watchers.
+Both modes propagate watcher errors. First-change mode queues at most one notification per service. Continuous mode throws if its 1,024-event queue overflows, so callers can restart observation and reconcile rather than assume changes were delivered. Cancellation propagates an `OperationCanceledException` without a synthetic rebuild event. Disposing the iterator releases all watchers.
 
 `NoUp` and `Quiet` are retained compatibility no-ops: the API always observes without starting services or printing progress. `Prune = true` throws `NotSupportedException` before observation. No rebuild, file synchronization, pruning, `develop.watch` actions, or `.dockerignore` filtering is implemented.
 
