@@ -34,14 +34,14 @@ Full Compose Specification parity in one release. Unsupported or partially appli
 - `TopAsync` returns real process information.
 - `EventsAsync` consumes Docker events instead of periodically polling containers.
 - `WatchAsync` has a documented action model rather than only signalling the first change.
-- `GenerateAsync` emits a rendered project configuration.
+- `GenerateAsync` can emit a rendered project configuration on request.
 - Remaining publish options have explicit, tested behavior or are removed from the public contract.
 
 ### Implemented contracts
 
 Service-level `restart: on-failure:N` now preserves the Docker retry limit and rejects malformed suffixes with loader diagnostics; zero or omission means unlimited retries.
 
-`GenerateAsync` now returns a normalized YAML snapshot of the loader's retained model alongside its summary. It supports explicit service selection and an output project name, without Docker inspection or file writes. This is a subset model snapshot, not complete Compose CLI configuration output; see the [generation and watch contract](generate-watch.md).
+`GenerateAsync` returns a summary by default. Set `ComposeGenerateOptions.IncludeRenderedYaml` to include a normalized YAML snapshot of the retained model. It supports explicit service selection and an output project name, without Docker inspection or file writes. This is a subset model snapshot, not complete Compose CLI configuration output; see the [generation and watch contract](generate-watch.md).
 
 `WatchAsync` monitors contexts concurrently. It reports the first change per service with an explicit build context by default. `ComposeWatchOptions.Continuous` opts into ongoing entry notifications, including implicit contexts. Both modes propagate cancellation and watcher failures. It remains a notification API: starting, rebuilding, synchronizing, pruning, and interpreting `develop.watch` are outside its contract.
 
@@ -61,7 +61,7 @@ Dependency-aware startup retains short and long `depends_on` syntax, waits for r
 
 The field audit reports value-free diagnostics for unknown, unsupported, and partially applied Compose fields, including explicit empty command overrides and daemon-dependent defaults. Callers can inspect them through `LoadProject` or `GenerateAsync`, or select strict validation to reject the configuration before Docker Engine operations. See the [field matrix](compose-field-matrix.md) for diagnostic coverage and each field's actual behavior.
 
-Port declarations support short and selected long syntax, ranges, dynamic publication and multiple bindings. Multi-file loading resolves duplicate port keys in each document before merging; see [merge semantics](merge-semantics.md). Unsupported port options are rejected before Docker operations; the field matrix documents the binding defaults and remaining limits.
+Port declarations support short and selected long syntax, ranges, explicit dynamic publication with `0` and multiple bindings. Omitting the host port keeps the target exposed only. Multi-file loading resolves duplicate port keys in each document before merging; see [merge semantics](merge-semantics.md). Unsupported port options are rejected before Docker operations; the field matrix documents the binding defaults and remaining limits.
 
 The concrete `ComposeService` offers an [offline teardown preview](compose-field-matrix.md#offline-teardown-preview) from supplied container and volume snapshots. It does not report the results of `DownAsync`.
 

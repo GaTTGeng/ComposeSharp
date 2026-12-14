@@ -11,7 +11,7 @@ namespace ComposeSharp.Loader.Models;
 /// <item><description><c>Command</c>/<c>Entrypoint</c>: scalar YAML becomes a single-element list rather than being shell-split.</description></item>
 /// <item><description><c>Environment</c>: flattened <c>KEY=VALUE</c> entries — values from each <c>env_file</c> first, then the inline <c>environment</c> block. <c>env_file</c> contents are container inputs and are not interpolation sources for the YAML text.</description></item>
 /// <item><description><c>Volumes</c>: original short entries only. Use <see cref="Mounts"/> for all supported short and long entries.</description></item>
-/// <item><description><c>Ports</c>: short and supported long syntax publish ports; omitted host ports request dynamic allocation.</description></item>
+/// <item><description><c>Ports</c>: short and supported long syntax expose container ports. Only explicit host ports publish them; <c>0</c> requests dynamic allocation.</description></item>
 /// <item><description><c>DependsOn</c> retains dependency names in either syntax. <see cref="DependencyOptions"/> holds long-form conditions and flags only; the short list keeps the effective-healthcheck readiness policy.</description></item>
 /// <item><description><c>Profiles</c>: selection happens later via <c>ComposeProjectContext.Profiles</c>; the loader does not filter services here.</description></item>
 /// <item><description><c>Deploy</c>: only <c>replicas</c> currently affects the engine.</description></item>

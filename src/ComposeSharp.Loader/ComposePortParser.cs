@@ -77,16 +77,18 @@ internal static class ComposePortParser
         var (firstTarget, lastTarget) = ParseRange(target, ".target");
         var firstHost = 0;
         var lastHost = 0;
-        if (published == "0") published = null;
-        if (published is not null)
+        // Keep explicit zero distinct from an absent publication through merges and generation.
+        if (published is not (null or "0"))
+        {
             (firstHost, lastHost) = ParseRange(published, ".published");
-        if (published is not null && firstTarget != lastTarget && lastTarget - firstTarget != lastHost - firstHost)
-            throw new PortParseException(".published", "host and target ranges must have equal lengths.");
+            if (firstTarget != lastTarget && lastTarget - firstTarget != lastHost - firstHost)
+                throw new PortParseException(".published", "host and target ranges must have equal lengths.");
+        }
 
         var result = new List<ComposePort>();
         for (var port = firstTarget; port <= lastTarget; port++)
         {
-            var host = published is null ? null : firstTarget == lastTarget && firstHost != lastHost
+            var host = published is null or "0" ? published : firstTarget == lastTarget && firstHost != lastHost
                 ? published : (firstHost + port - firstTarget).ToString(CultureInfo.InvariantCulture);
             result.Add(new ComposePort(host, $"{port}/{protocol}", protocol) { HostIp = hostIp, Name = name });
         }
@@ -95,7 +97,7 @@ internal static class ComposePortParser
 
     internal static bool Conflicts(IEnumerable<ComposePort> previous, ComposePort port)
     {
-        if (port.HostPort is null || port.HostPort.Contains('-')) return false;
+        if (port.HostPort is null or "0" || port.HostPort.Contains('-')) return false;
         return previous.Any(other =>
         {
             if (other.HostPort != port.HostPort || other.Protocol != port.Protocol) return false;
