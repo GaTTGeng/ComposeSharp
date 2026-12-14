@@ -4,7 +4,7 @@ Thanks for considering a contribution to ComposeSharp.
 
 ## Development Setup
 
-Install the .NET 8, .NET 9, and .NET 10 SDKs, then run:
+Install the .NET 10 SDK. Both test projects and all four packages target only `net10.0`. Run:
 
 ```powershell
 dotnet restore ComposeSharp.sln

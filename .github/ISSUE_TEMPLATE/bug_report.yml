@@ -19,7 +19,7 @@ body:
     id: dotnet-version
     attributes:
       label: .NET Version
-      placeholder: "net8.0"
+      placeholder: "net10.0"
     validations:
       required: true
 

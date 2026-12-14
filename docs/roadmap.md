@@ -2,6 +2,10 @@
 
 This roadmap is a statement of engineering priorities, not a promise that every API shaped like a Docker Compose command has equivalent behavior today. Each milestone is represented on GitHub so that its individual issues, scope changes, and progress remain public.
 
+## Next major: .NET 10 only
+
+The next major release targets `net10.0` for all four packages and both test projects. Consumers on .NET 8 or 9 should remain on a compatible 3.x version until they can retarget.
+
 ## Completed: 2.0 — Public baseline
 
 The first public release established the package boundary (`Api`, `Loader`, `Engine`, and `DependencyInjection`), .NET 8–10 targets, package documentation, CI, source packages, and the Trusted Publishing workflow and maintainer guidance. NuGet package ownership and each repository's Trusted Publishing policy remain release prerequisites; see [the maintainer release guide](maintainer-release.md). It also established the current label-based project model and Windows named-pipe default endpoint.

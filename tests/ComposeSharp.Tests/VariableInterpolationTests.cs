@@ -88,7 +88,7 @@ public sealed class VariableInterpolationTests
     }
 
     [Fact]
-    public void MergeWithEnv_EmptyOverrideFollowsRuntimeEnvironmentSemantics()
+    public void MergeWithEnv_EmptyOverrideTakesPrecedenceOverProcessAndDotEnv()
     {
         const string name = "ENV_EMPTY_OVERRIDE";
 
@@ -105,8 +105,7 @@ public sealed class VariableInterpolationTests
                         ["compose.yaml"],
                         new Dictionary<string, string> { [name] = string.Empty });
 
-                    var expected = Environment.Version.Major < 9 ? "from-dotenv" : string.Empty;
-                    Assert.Equal(expected, Assert.Single(project.Services).Labels["value"]);
+                    Assert.Equal(string.Empty, Assert.Single(project.Services).Labels["value"]);
                     Assert.Equal("from-process", Environment.GetEnvironmentVariable(name));
                 });
         });

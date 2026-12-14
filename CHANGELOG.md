@@ -6,6 +6,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Breaking changes
+
+- The next major release targets only `net10.0` across all four packages. Applications targeting .NET 8 or 9 must retarget before upgrading or remain on a compatible 3.x release.
+
 ### Added
 
 - `ComposeService.PreviewDown` classifies supplied container and volume snapshots against local project settings without contacting Docker. It does not perform teardown.
@@ -23,7 +27,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Service mounts now distinguish binds, named and anonymous volumes, and tmpfs. Bind sources resolve from the first file and must already exist. Project volumes apply driver, options and labels; unsupported mount settings fail at load time instead of silently changing meaning.
 
 - Port declarations support long syntax, ranges and multiple host bindings. As in 3.0.0, omitting the host port exposes the target without publishing it. To request dynamic publication, specify `0` explicitly, for example `127.0.0.1:0:80`; publishing without a host IP may bind all interfaces.
-- `ComposeFileMerger.MergeWithEnv` now applies explicit interpolation overrides per call without mutating process-wide environment variables, honors platform-specific key matching, and preserves runtime-specific empty-value behavior.
+- `ComposeFileMerger.MergeWithEnv` now applies explicit interpolation overrides per call without mutating process-wide environment variables, honors platform-specific key matching, and preserves explicit empty values.
 - `ListAsync` derives project status from all labeled containers and follows Docker's default container listing for project inclusion unless `All` is enabled.
 - `WatchAsync` now monitors contexts concurrently and notifies every service sharing a directory. It still reports the first change per explicit build context for each service by default. Set `ComposeWatchOptions.Continuous = true` to receive repeated entry paths, including for implicit contexts. Missing directories and watcher failures are reported. Unsupported pruning fails explicitly.
 - `EventsAsync` now consumes the Docker event stream filtered by the project label instead of polling container state on an interval.

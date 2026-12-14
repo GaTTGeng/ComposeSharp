@@ -174,7 +174,9 @@ foreach (var volume in preview.Volumes)
 | [`ComposeSharp.Engine`](https://www.nuget.org/packages/ComposeSharp.Engine) | 需要 `IComposeService` 的 Docker Engine 实现。 |
 | [`ComposeSharp.DependencyInjection`](https://www.nuget.org/packages/ComposeSharp.DependencyInjection) | 需要 `AddComposeSharp()` 注册扩展。 |
 
-所有包面向 .NET 8、.NET 9 和 .NET 10。Docker Desktop/daemon 是否可用、访问权限、远程 TLS 与 registry 登录状态仍由运行环境负责。
+四个包均仅面向 .NET 10（`net10.0`）。升级前请先调整应用的目标框架；如果仍需使用 .NET 8 或 9，请继续使用兼容的 3.x 版本。仅安装新版 SDK 不会改变应用的目标框架。
+
+Docker Desktop/daemon 是否可用、访问权限、远程 TLS 与 registry 登录状态仍由运行环境负责。
 
 ## 路线图
 

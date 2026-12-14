@@ -196,7 +196,9 @@ If you need exact CLI behavior, BuildKit breadth, Compose watch synchronization,
 | [`ComposeSharp.Engine`](https://www.nuget.org/packages/ComposeSharp.Engine) | The Docker Engine implementation of `IComposeService`. |
 | [`ComposeSharp.DependencyInjection`](https://www.nuget.org/packages/ComposeSharp.DependencyInjection) | `AddComposeSharp()` for Microsoft dependency injection. |
 
-All packages target .NET 8, .NET 9, and .NET 10. The engine needs permission to reach Docker Engine; ComposeSharp does not manage Docker Desktop, daemon permissions, registry login state, or remote TLS configuration for you.
+All four packages target .NET 10 only (`net10.0`). Retarget your application before upgrading. If you still need .NET 8 or 9, stay on a compatible 3.x release. Installing a newer SDK alone does not change your application's target framework.
+
+The engine needs permission to reach Docker Engine; ComposeSharp does not manage Docker Desktop, daemon permissions, registry login state, or remote TLS configuration for you.
 
 ## Roadmap
 

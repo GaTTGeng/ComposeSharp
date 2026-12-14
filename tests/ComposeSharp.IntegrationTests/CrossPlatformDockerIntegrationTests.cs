@@ -653,9 +653,7 @@ public class CrossPlatformDockerIntegrationTests
 
     private sealed class CapturingLogConsumer : ILogConsumer
     {
-        // Rider inspection rationale: System.Threading.Lock is unavailable on the net8.0 and net9.0 targets.
-        // ReSharper disable once ChangeFieldTypeToSystemThreadingLock
-        private readonly object _sync = new();
+        private readonly Lock _sync = new();
         private readonly List<(string Message, bool IsStdErr)> _entries = [];
 
         public IReadOnlyList<(string Message, bool IsStdErr)> Entries
