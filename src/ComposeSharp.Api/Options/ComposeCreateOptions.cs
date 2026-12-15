@@ -9,7 +9,7 @@ namespace ComposeSharp.Api;
 /// <summary>Options for creating service containers without a full <c>up</c>.</summary>
 public sealed record ComposeCreateOptions
 {
-    /// <summary>Target services and their dependencies; null selects all active services.</summary>
+    /// <summary>Only exact, case-sensitive service names, without adding dependencies. Null selects all active services; an empty list selects none.</summary>
     public IReadOnlyList<string>? Services { get; init; }
 
     /// <summary>Build images before creating containers.</summary>
