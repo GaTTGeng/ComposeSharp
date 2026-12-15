@@ -28,6 +28,8 @@ The release workflow uses `NuGet/login@v1`, so it must retain the `id-token: wri
 
 ## Release a version
 
+This branch targets .NET 10 only. Dropping .NET 8 and 9 requires a major release. Use the .NET 10 SDK to build, test and pack, then run `./scripts/VerifyPackageReadme.ps1` on the release output. All four packages must contain a README, a `net10.0` library and only the `net10.0` dependency group.
+
 Before tagging, review the [field support matrix](compose-field-matrix.md) against the release code and tests. Update affected statuses, limitations, test links, open issues, and daemon environment evidence; do not count an integration run that returned early without Docker as evidence. Check that the English and Chinese READMEs and the changelog match the release.
 
 Push a plain SemVer tag without a `v` prefix. The tag must point to a commit reachable from `master`.
@@ -37,6 +39,6 @@ git tag 2.0.0
 git push origin 2.0.0
 ```
 
-The workflow restores, builds, tests, packs, validates package READMEs, uploads package artifacts, and then publishes `.nupkg` and `.snupkg` files to NuGet.org. A failed publish can be re-run after correcting the trusted-publishing policy; duplicate package versions are skipped.
+The workflow restores, builds, tests, packs, validates package frameworks and READMEs, uploads package artifacts, and then publishes `.nupkg` and `.snupkg` files to NuGet.org. A failed publish can be re-run after correcting the trusted-publishing policy; duplicate package versions are skipped.
 
 For a prerelease or an intentional manual publish, run **Release NuGet** from GitHub Actions, enter a version such as `2.0.1-preview.1`, and enable publishing.

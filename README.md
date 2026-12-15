@@ -183,9 +183,9 @@ These boundaries are part of the public contract today:
 
 If you need exact CLI behavior, BuildKit breadth, Compose watch synchronization, or a full Compose Specification merge/interpolation implementation, use Docker Compose CLI directly for now. Issues that demonstrate a minimal compatibility gap are especially valuable: [open one](https://github.com/GaTTGeng/ComposeSharp/issues/new?template=compose_compatibility_gap.yml).
 
-## Upgrading from 3.0.0
+## Upgrading from 3.0.0 to 3.1.0
 
-All four packages still target .NET 8, 9 and 10. Upgrade the packages you use together to 3.1.0. Existing callers can keep the following defaults:
+The 3.1.0 release supports .NET 8, 9 and 10 across all four packages. If you stay on the 3.x line, upgrade the packages you use together. These defaults are unchanged in 3.1.0:
 
 - To include a dependency in a targeted startup, list both names exactly, for example `Services = ["app", "db"]`. Selecting only `app` does not start or wait for `db`.
 - `ports: ["80"]` does not publish a host port. For a dynamic loopback binding, use `127.0.0.1:0:80`.
@@ -207,7 +207,9 @@ Check these changes before upgrading: bind sources must already exist, `WatchAsy
 | [`ComposeSharp.Engine`](https://www.nuget.org/packages/ComposeSharp.Engine) | The Docker Engine implementation of `IComposeService`. |
 | [`ComposeSharp.DependencyInjection`](https://www.nuget.org/packages/ComposeSharp.DependencyInjection) | `AddComposeSharp()` for Microsoft dependency injection. |
 
-All packages target .NET 8, .NET 9, and .NET 10. The engine needs permission to reach Docker Engine; ComposeSharp does not manage Docker Desktop, daemon permissions, registry login state, or remote TLS configuration for you.
+For the next major release, all four packages target .NET 10 only (`net10.0`). Retarget your application before upgrading. If you still need .NET 8 or 9, stay on a compatible 3.x release. Installing a newer SDK alone does not change your application's target framework.
+
+The engine needs permission to reach Docker Engine; ComposeSharp does not manage Docker Desktop, daemon permissions, registry login state, or remote TLS configuration for you.
 
 ## Roadmap
 

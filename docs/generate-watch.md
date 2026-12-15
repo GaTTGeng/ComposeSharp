@@ -51,4 +51,4 @@ Focused tests cover generated model snapshots and filesystem observation without
 - [Generation tests](../tests/ComposeSharp.Tests/GenerateConfigurationTests.cs).
 - [Watch tests](../tests/ComposeSharp.Tests/BuildContextWatcherTests.cs).
 
-These checks run on .NET 8, 9, and 10. Docker lifecycle behavior remains covered separately by the [integration suite](../tests/ComposeSharp.IntegrationTests/ComposeServiceIntegrationTests.cs).
+These checks run on .NET 10. Docker lifecycle behavior remains covered separately by the [integration suite](../tests/ComposeSharp.IntegrationTests/ComposeServiceIntegrationTests.cs).

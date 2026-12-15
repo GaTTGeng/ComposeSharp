@@ -161,9 +161,9 @@ foreach (var volume in preview.Volumes)
 
 默认端点在 Windows 是 `npipe://./pipe/docker_engine`，Unix 是 `unix:///var/run/docker.sock`；也可以通过 `SocketPath` 显式指定。
 
-## 从 3.0.0 升级
+## 从 3.0.0 升级到 3.1.0
 
-四个包仍支持 .NET 8、9 和 10。建议将项目用到的包一并升级至 3.1.0。以下默认行为保持不变：
+3.1.0 版的四个包均支持 .NET 8、9 和 10。如果继续使用 3.x，建议将项目用到的包一并升级。3.1.0 保留了以下默认行为：
 
 - 按服务启动时，如需同时启动依赖，请精确列出两个服务名，例如 `Services = ["app", "db"]`。只选 `app` 不会启动或等待 `db`。
 - `ports: ["80"]` 不发布宿主机端口。如需在回环地址上动态分配端口，请使用 `127.0.0.1:0:80`。
@@ -185,7 +185,9 @@ foreach (var volume in preview.Volumes)
 | [`ComposeSharp.Engine`](https://www.nuget.org/packages/ComposeSharp.Engine) | 需要 `IComposeService` 的 Docker Engine 实现。 |
 | [`ComposeSharp.DependencyInjection`](https://www.nuget.org/packages/ComposeSharp.DependencyInjection) | 需要 `AddComposeSharp()` 注册扩展。 |
 
-所有包面向 .NET 8、.NET 9 和 .NET 10。Docker Desktop/daemon 是否可用、访问权限、远程 TLS 与 registry 登录状态仍由运行环境负责。
+下一主版本的四个包均仅面向 .NET 10（`net10.0`）。升级前请先调整应用的目标框架；如果仍需使用 .NET 8 或 9，请继续使用兼容的 3.x 版本。仅安装新版 SDK 不会改变应用的目标框架。
+
+Docker Desktop/daemon 是否可用、访问权限、远程 TLS 与 registry 登录状态仍由运行环境负责。
 
 ## 路线图
 
