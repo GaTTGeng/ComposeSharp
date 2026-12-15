@@ -161,6 +161,17 @@ foreach (var volume in preview.Volumes)
 
 默认端点在 Windows 是 `npipe://./pipe/docker_engine`，Unix 是 `unix:///var/run/docker.sock`；也可以通过 `SocketPath` 显式指定。
 
+## 从 3.0.0 升级
+
+四个包仍支持 .NET 8、9 和 10。建议将项目用到的包一并升级至 3.1.0。以下默认行为保持不变：
+
+- 按服务启动时，如需同时启动依赖，请精确列出两个服务名，例如 `Services = ["app", "db"]`。只选 `app` 不会启动或等待 `db`。
+- `ports: ["80"]` 不发布宿主机端口。如需在回环地址上动态分配端口，请使用 `127.0.0.1:0:80`。
+- `WatchAsync` 在每个显式指定构建上下文的服务都收到首次变更后结束。如需持续接收通知，请启用 `ComposeWatchOptions.Continuous`。
+- `GenerateAsync` 仅返回摘要。只有需要解析后的 YAML 时才启用 `ComposeGenerateOptions.IncludeRenderedYaml`，因为输出可能包含敏感信息。
+
+升级前请确认绑定挂载的源路径已存在。`WatchAsync` 会拒绝 `Prune = true`，`EventsAsync` 改为订阅 Docker 事件，不再轮询容器状态。严格校验会拒绝显式指定的网络驱动，包括 `bridge`。详见 [3.1.0 变更记录](CHANGELOG.md#310---2026-12-14)。
+
 ## 从 2.0.0 迁移
 
 `IComposeService.PublishAsync` 现在返回每个服务对应的 `PublishResult`，而不是 `Task`。使用 `await`、将返回值赋给 `Task`，或把方法作为 `Task` 返回型方法使用的源码调用仍兼容。按旧签名编译的二进制文件需要重新编译；需要读取发布结果的调用方可以检查新返回的结果列表。
