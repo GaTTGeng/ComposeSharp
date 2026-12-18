@@ -88,6 +88,10 @@ Write-Host "Validated net10.0 assets and README.md in $($packages.Count) NuGet p
 # version on NuGet.org from silently standing in for a missing ComposeSharp artifact.
 $consumerDirectory = [System.IO.Directory]::CreateTempSubdirectory("compose-consumer-").FullName
 try {
+    # The consumer lives outside the checkout; give it the same SDK selection.
+    $sdkPolicy = Join-Path (Split-Path -Parent $PSScriptRoot) "global.json"
+    Copy-Item -LiteralPath $sdkPolicy -Destination (Join-Path $consumerDirectory "global.json")
+
     $consumerProject = Join-Path $consumerDirectory "Consumer.csproj"
     $nugetConfig = Join-Path $consumerDirectory "NuGet.config"
     $consumerCache = Join-Path $consumerDirectory "packages"
@@ -133,6 +137,11 @@ try {
 using ComposeSharp.Api;
 using ComposeSharp.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection;
+using System.Runtime.InteropServices;
+
+if (Environment.Version.Major != 10)
+    throw new InvalidOperationException($"Expected a .NET 10 consumer runtime, found {RuntimeInformation.FrameworkDescription}.");
+Console.WriteLine($"Consumer runtime: {RuntimeInformation.FrameworkDescription}");
 
 var services = new ServiceCollection();
 services.AddComposeSharp();
@@ -154,8 +163,13 @@ if (result.Services.Count != 1 || result.Services[0] != "app")
 
     Push-Location -LiteralPath $consumerDirectory
     try {
+        $sdkVersion = & $DotNet --version
+        if ($LASTEXITCODE -ne 0 -or $sdkVersion -cnotmatch '^10\.0\.\d+$') {
+            throw "Expected a stable .NET 10 SDK for ComposeSharp package validation; selected '$sdkVersion'."
+        }
+        Write-Host "Consumer SDK: $sdkVersion"
         & $DotNet --info
-        if ($LASTEXITCODE -ne 0) { throw "Could not report the ComposeSharp package validator SDK and runtime." }
+        if ($LASTEXITCODE -ne 0) { throw "Could not report the ComposeSharp package validator SDK and runtimes." }
         & $DotNet restore $consumerProject --configfile $nugetConfig --packages $consumerCache --no-http-cache
         if ($LASTEXITCODE -ne 0) { throw "Strict net10.0 restore failed for ComposeSharp.DependencyInjection $packageVersion and its transitive dependencies." }
         & $DotNet build $consumerProject --configuration Release --no-restore

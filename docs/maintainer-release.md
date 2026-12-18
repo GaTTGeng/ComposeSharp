@@ -30,6 +30,8 @@ The release workflow uses `NuGet/login@v1`, so it must retain the `id-token: wri
 
 Starting with 4.0.0, this branch targets .NET 10 only. Applications that cannot retarget must remain on a compatible 3.x version. Use the .NET 10 SDK to build, test and pack, then run `./scripts/VerifyPackageReadme.ps1` on the release output. All four packages must contain a README, a `net10.0` library and only the `net10.0` dependency group. The validator logs the actual SDK and runtime, restores an independent net10.0 consumer from the candidate artifacts with warnings treated as errors, and exercises DI registration and Compose loading.
 
+The repository's [global.json](../global.json) selects SDK `10.0.405` or a later stable SDK in the 10.0 series, including newer feature bands. Build and release workflows already install the current .NET 10 SDK. Run `dotnet --version` from the repository root to confirm the selection. This is the build SDK policy, not an extra runtime requirement for package consumers.
+
 Before tagging, review the [field support matrix](compose-field-matrix.md) against the release code and tests. Update affected statuses, limitations, test links, open issues, and daemon environment evidence; do not count an integration run that returned early without Docker as evidence. Check that the English and Chinese READMEs and the changelog match the release.
 
 Push a plain SemVer tag without a `v` prefix. The tag must point to a commit reachable from `master`.
