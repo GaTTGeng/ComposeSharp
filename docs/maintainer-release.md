@@ -28,7 +28,7 @@ The release workflow uses `NuGet/login@v1`, so it must retain the `id-token: wri
 
 ## Release a version
 
-This branch targets .NET 10 only. Dropping .NET 8 and 9 requires a major release. Use the .NET 10 SDK to build, test and pack, then run `./scripts/VerifyPackageReadme.ps1` on the release output. All four packages must contain a README, a `net10.0` library and only the `net10.0` dependency group.
+Starting with 4.0.0, this branch targets .NET 10 only. Applications that cannot retarget must remain on a compatible 3.x version. Use the .NET 10 SDK to build, test and pack, then run `./scripts/VerifyPackageReadme.ps1` on the release output. All four packages must contain a README, a `net10.0` library and only the `net10.0` dependency group. The validator logs the actual SDK and runtime, restores an independent net10.0 consumer from the candidate artifacts with warnings treated as errors, and exercises DI registration and Compose loading.
 
 Before tagging, review the [field support matrix](compose-field-matrix.md) against the release code and tests. Update affected statuses, limitations, test links, open issues, and daemon environment evidence; do not count an integration run that returned early without Docker as evidence. Check that the English and Chinese READMEs and the changelog match the release.
 
