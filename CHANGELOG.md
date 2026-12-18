@@ -6,13 +6,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Changed
-
-- CI validates all four packed artifacts together with a fresh, strict .NET 10 consumer exercising dependency injection and Compose loading.
-
 ### Breaking changes
 
-- Version 4.0.0 targets only `net10.0` across all four packages. Applications targeting .NET 8 or 9 must retarget before upgrading or remain on a compatible 3.x release.
+- The next major release targets only `net10.0` across all four packages. Applications targeting .NET 8 or 9 must retarget before upgrading or remain on a compatible 3.x release.
 - On .NET 10, `ComposeFileMerger.MergeWithEnv` preserves explicit empty overrides rather than falling back to `.env` as on .NET 8.
 
 ### Fixed
