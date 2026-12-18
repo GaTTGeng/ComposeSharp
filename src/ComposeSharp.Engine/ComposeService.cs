@@ -32,6 +32,8 @@ public sealed partial class ComposeService : IComposeService
     /// </summary>
     public async Task BuildAsync(ComposeProjectContext context, ComposeBuildOptions? options = null, CancellationToken cancellationToken = default)
     {
+        if (options?.Services is { Count: 0 }) return;
+
         // Load project -> open client -> keep only services that define a build section.
         var project = LoadProjectInternal(context);
         using var client = _clientFactory.CreateClient(context.SocketPath);
@@ -250,6 +252,8 @@ public sealed partial class ComposeService : IComposeService
     /// <summary>Stops existing containers of the selected services, waiting up to <c>TimeoutSeconds</c> before killing them.</summary>
     public async Task StopAsync(ComposeProjectContext context, ComposeStopOptions? options = null, CancellationToken cancellationToken = default)
     {
+        if (options?.Services is { Count: 0 }) return;
+
         // Filter by selected services; TimeoutSeconds null falls through to the lifecycle default grace period.
         var services = SelectExistingServices(context, options?.Services).ServiceNames;
         using var client = _clientFactory.CreateClient(context.SocketPath);
@@ -279,6 +283,8 @@ public sealed partial class ComposeService : IComposeService
     /// <summary>Pulls the images of the selected services.</summary>
     public async Task PullAsync(ComposeProjectContext context, ComposePullOptions? options = null, CancellationToken cancellationToken = default)
     {
+        if (options?.Services is { Count: 0 }) return;
+
         // Load project -> open client -> profile-filter services, then pull their images.
         var project = LoadProjectInternal(context);
         using var client = _clientFactory.CreateClient(context.SocketPath);
@@ -295,6 +301,8 @@ public sealed partial class ComposeService : IComposeService
     /// </remarks>
     public async Task PushAsync(ComposeProjectContext context, ComposePushOptions? options = null, CancellationToken cancellationToken = default)
     {
+        if (options?.Services is { Count: 0 }) return;
+
         // Load project -> open client -> profile-filter services.
         var project = LoadProjectInternal(context);
         using var client = _clientFactory.CreateClient(context.SocketPath);
@@ -314,6 +322,8 @@ public sealed partial class ComposeService : IComposeService
     /// <summary>Sends a signal (default SIGKILL) to the containers of the selected services.</summary>
     public async Task KillAsync(ComposeProjectContext context, ComposeKillOptions? options = null, CancellationToken cancellationToken = default)
     {
+        if (options?.Services is { Count: 0 }) return;
+
         // Filter by selected services, then signal their containers (default SIGKILL).
         var services = SelectExistingServices(context, options?.Services).ServiceNames;
         using var client = _clientFactory.CreateClient(context.SocketPath);
@@ -366,6 +376,8 @@ public sealed partial class ComposeService : IComposeService
     /// <summary>Removes containers of the selected services, optionally stopping them first.</summary>
     public async Task RemoveAsync(ComposeProjectContext context, ComposeRemoveOptions? options = null, CancellationToken cancellationToken = default)
     {
+        if (options?.Services is { Count: 0 }) return;
+
         // Filter by selected services; optionally stop first so removal does not hit running containers.
         var services = SelectExistingServices(context, options?.Services).ServiceNames;
         using var client = _clientFactory.CreateClient(context.SocketPath);
@@ -508,6 +520,8 @@ public sealed partial class ComposeService : IComposeService
     /// <summary>Pauses the containers of the selected services.</summary>
     public async Task PauseAsync(ComposeProjectContext context, ComposePauseOptions? options = null, CancellationToken cancellationToken = default)
     {
+        if (options?.Services is { Count: 0 }) return;
+
         // Filter by selected services, then pause their containers.
         var services = SelectExistingServices(context, options?.Services).ServiceNames;
         using var client = _clientFactory.CreateClient(context.SocketPath);
@@ -517,6 +531,8 @@ public sealed partial class ComposeService : IComposeService
     /// <summary>Resumes paused containers of the selected services.</summary>
     public async Task UnPauseAsync(ComposeProjectContext context, ComposePauseOptions? options = null, CancellationToken cancellationToken = default)
     {
+        if (options?.Services is { Count: 0 }) return;
+
         // Filter by selected services, then resume their paused containers.
         var services = SelectExistingServices(context, options?.Services).ServiceNames;
         using var client = _clientFactory.CreateClient(context.SocketPath);
@@ -526,6 +542,8 @@ public sealed partial class ComposeService : IComposeService
     /// <summary>Lists the project's containers (including stopped ones by default) as status summaries.</summary>
     public async Task<IReadOnlyList<ContainerSummary>> PsAsync(ComposeProjectContext context, ComposePsOptions? options = null, CancellationToken cancellationToken = default)
     {
+        if (options?.Services is { Count: 0 }) return [];
+
         // Filter by selected services; All defaults to true so stopped containers are included.
         var services = SelectExistingServices(context, options?.Services).ServiceNames?.ToHashSet(StringComparer.Ordinal);
         using var client = _clientFactory.CreateClient(context.SocketPath);
@@ -639,6 +657,8 @@ public sealed partial class ComposeService : IComposeService
     /// <summary>Lists the images used by the project's containers.</summary>
     public async Task<IReadOnlyList<ImageSummary>> ImagesAsync(ComposeProjectContext context, ComposeImagesOptions? options = null, CancellationToken cancellationToken = default)
     {
+        if (options?.Services is { Count: 0 }) return [];
+
         // Filter by selected services, then collect the images their containers use.
         var services = SelectExistingServices(context, options?.Services).ServiceNames;
         using var client = _clientFactory.CreateClient(context.SocketPath);
@@ -667,6 +687,8 @@ public sealed partial class ComposeService : IComposeService
     /// <summary>Streams or prints logs of the selected services' containers.</summary>
     public async Task LogsAsync(ComposeProjectContext context, ComposeLogsOptions? options = null, ILogConsumer? consumer = null, CancellationToken cancellationToken = default)
     {
+        if (options?.Services is { Count: 0 }) return;
+
         // Resolve existing services first so logs only cover selected containers.
         var effectiveOptions = (options ?? new ComposeLogsOptions()) with
         {
@@ -785,6 +807,8 @@ public sealed partial class ComposeService : IComposeService
     /// <summary>Waits for the selected services' containers to exit and returns their exit codes.</summary>
     public async Task<WaitResult> WaitAsync(ComposeProjectContext context, ComposeWaitOptions? options = null, CancellationToken cancellationToken = default)
     {
+        if (options?.Services is { Count: 0 }) return new WaitResult();
+
         // Only running containers of the selected services are awaited.
         var services = SelectExistingServices(context, options?.Services).ServiceNames?.ToHashSet(StringComparer.Ordinal);
         using var client = _clientFactory.CreateClient(context.SocketPath);
@@ -1143,7 +1167,7 @@ public sealed partial class ComposeService : IComposeService
         }
         catch (FileNotFoundException) when (context.Profiles is not { Count: > 0 })
         {
-            return explicitServices is { Count: > 0 }
+            return explicitServices is not null
                 ? new ExistingServiceSelection(explicitServices.ToList(), IncludesAllDefinedServices: false)
                 : new ExistingServiceSelection(ServiceNames: null, IncludesAllDefinedServices: true);
         }
@@ -1153,7 +1177,7 @@ public sealed partial class ComposeService : IComposeService
         var selected = ProfileServiceSelector.Select(project, context.Profiles, explicitServices);
         return new ExistingServiceSelection(
             selected.Select(service => service.Name).ToList(),
-            explicitServices is not { Count: > 0 } && selected.Count == project.Services.Count, project);
+            explicitServices is null && selected.Count == project.Services.Count, project);
     }
 
     // Matching goes through the service label, never container names, so foreign containers are excluded.
