@@ -6,6 +6,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-21
+
 ### Breaking changes
 
 - The next major release targets only `net10.0` across all four packages. Applications targeting .NET 8 or 9 must retarget before upgrading or remain on a compatible 3.x release.
@@ -23,6 +25,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `LoadProject` and `GenerateAsync` expose value-free diagnostics for unknown, unsupported, and partially applied Compose fields; strict validation rejects them before Docker Engine operations.
 - `UpAsync`, `CreateAsync`, and `StartAsync` honor long-form `depends_on` conditions for running, healthy and successfully completed replicas, with optional dependencies and per-dependency timeouts. Explicit service lists retain their scope: only services matching an exact, case-sensitive name are started or awaited, and an empty list is a no-op. Cycles within the selection and, for full-project startup, missing or inactive required dependencies fail before resource creation. Short syntax retains its effective health-check behavior.
 - `GenerateAsync` preserves long-form dependency conditions and flags. Invalid conditions fail validation before Docker access.
+- `GenerateAsync` reports the resolved Compose file path, including conventional-name fallback, in both summary APIs.
 - `GenerateAsync` keeps its summary-only default. Set `ComposeGenerateOptions.IncludeRenderedYaml` to include a normalized snapshot with potentially sensitive resolved values. Both modes support service selection and an output project-name override. Legacy `Containers` selections are ignored for summaries and rejected when nonempty for YAML rendering.
 - Service mounts can reference existing `external: true` volumes by their logical key or explicit Docker `name`. ComposeSharp checks availability before provisioning, preserves external references in generated YAML and retains them during teardown with the Compose file present.
 - `TopAsync` returns real process listings for running project service containers through the Docker Engine process-list API.
