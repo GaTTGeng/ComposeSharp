@@ -232,6 +232,23 @@ public sealed class VariableInterpolationTests
         });
     }
 
+    [Fact]
+    public void Expand_ResolvesNestedFallbackExpressionsWithoutLeavingBraces()
+    {
+        var values = new Dictionary<string, string>
+        {
+            ["FALLBACK_IMAGE"] = "example/image",
+            ["FALLBACK_TAG"] = "v1"
+        };
+
+        Assert.Equal(
+            "example/image:v1",
+            VariableInterpolator.Expand("${IMAGE:-${FALLBACK_IMAGE}:${FALLBACK_TAG:-latest}}", values));
+        Assert.Equal(
+            "example/image",
+            VariableInterpolator.Expand("${IMAGE:-${FALLBACK_IMAGE}}", values));
+    }
+
     // Interpolation failures surface as validation errors at the document root ("$") and name
     // both the missing variable and the compose file that referenced it.
     [Fact]
