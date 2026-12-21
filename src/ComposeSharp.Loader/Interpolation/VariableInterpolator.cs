@@ -4,7 +4,7 @@
 // ReSharper disable MergeConditionalExpression
 // Rider inspection rationale: This parameter is part of a public interface contract and is consumed by implementations or callers outside this solution.
 // ReSharper disable UnusedParameter.Global
-using System.Text.RegularExpressions;
+using System.Text;
 
 namespace ComposeSharp.Loader.Interpolation;
 
@@ -13,11 +13,8 @@ namespace ComposeSharp.Loader.Interpolation;
 /// Supports <c>$NAME</c>, <c>${NAME}</c>, <c>$$</c> escaping, and the Compose default
 /// operators (<c>:-</c>, <c>-</c>, <c>:?</c>, <c>?</c>, <c>:+</c>, <c>+</c>).
 /// </summary>
-public static partial class VariableInterpolator
+public static class VariableInterpolator
 {
-    [GeneratedRegex(@"\$\$|\$\{(?<name>[A-Za-z_][A-Za-z0-9_]*)(?:(?<op>:\?|:\+|:-|\+|-|\?)(?<default>[^}]*))?\}|\$(?<shellName>[A-Za-z_][A-Za-z0-9_]*)")]
-    private static partial Regex VariablePattern();
-
     /// <summary>
     /// Expands Compose-style variables in YAML text.
     /// Process environment variables take precedence over values from the project's <c>.env</c> file.
@@ -41,36 +38,130 @@ public static partial class VariableInterpolator
         bool strict,
         IReadOnlyDictionary<string, string>? environmentOverrides)
     {
-        return VariablePattern().Replace(text, match =>
+        ArgumentNullException.ThrowIfNull(text);
+        var result = new StringBuilder(text.Length);
+        Stack<(int Start, int End)>? continuations = null;
+        var index = 0;
+        var limit = text.Length;
+
+        while (true)
         {
-            // $$ escapes to a literal dollar; bare $NAME resolves without any default operator.
-            if (match.Value == "$$") return "$";
+            if (index == limit)
+            {
+                if (continuations is null || !continuations.TryPop(out var continuation))
+                    return result.ToString();
 
-            if (match.Groups["shellName"].Success)
-                return ResolveVariable(match.Groups["shellName"].Value, dotenv, environmentOverrides) ?? "";
+                (index, limit) = continuation;
+                continue;
+            }
 
-            var name = match.Groups["name"].Value;
-            var op = match.Groups["op"].Success ? match.Groups["op"].Value : "";
-            var defaultValue = match.Groups["default"].Success ? match.Groups["default"].Value : "";
+            if (text[index] != '$' || index + 1 == limit)
+            {
+                result.Append(text[index++]);
+                continue;
+            }
+
+            var next = text[index + 1];
+            if (next == '$')
+            {
+                result.Append('$');
+                index += 2;
+                continue;
+            }
+
+            var braced = next == '{';
+            var nameStart = index + (braced ? 2 : 1);
+            if (nameStart == limit || !IsNameStart(text[nameStart]))
+            {
+                result.Append(text[index++]);
+                continue;
+            }
+
+            var nameEnd = nameStart + 1;
+            while (nameEnd < limit && IsNamePart(text[nameEnd]))
+                nameEnd++;
+
+            var name = text[nameStart..nameEnd];
+            if (!braced)
+            {
+                result.Append(ResolveVariable(name, dotenv, environmentOverrides));
+                index = nameEnd;
+                continue;
+            }
+
+            if (nameEnd < limit && text[nameEnd] == '}')
+            {
+                result.Append(ResolveVariable(name, dotenv, environmentOverrides));
+                index = nameEnd + 1;
+                continue;
+            }
+
+            var operatorEnd = nameEnd;
+            var colon = operatorEnd < limit && text[operatorEnd] == ':';
+            if (colon)
+                operatorEnd++;
+
+            if (operatorEnd == limit || text[operatorEnd] is not ('-' or '+' or '?'))
+            {
+                result.Append(text[index++]);
+                continue;
+            }
+
+            var operandStart = operatorEnd + 1;
+            var operandEnd = FindClosingBrace(text, operandStart, limit);
+            if (operandEnd < 0)
+            {
+                result.Append(text[index++]);
+                continue;
+            }
 
             var value = ResolveVariable(name, dotenv, environmentOverrides);
+            var isSet = value is not null && (!colon || value.Length != 0);
+            var operation = text[operatorEnd];
+            index = operandEnd + 1;
 
-            // Colon operators treat empty string as unset; bare operators only treat missing as unset.
-            // Alternate/default values are expanded recursively so nested ${} inside them works.
-            return op switch
+            if (operation == '?' && !isSet)
+                ThrowRequiredVariable(name, text[operandStart..operandEnd]);
+
+            if ((operation == '-' && !isSet) || (operation == '+' && isSet))
             {
-                ":-" => string.IsNullOrEmpty(value) ? Expand(defaultValue, dotenv, strict, environmentOverrides) : value,
-                "-" => value is null ? Expand(defaultValue, dotenv, strict, environmentOverrides) : value,
-                ":?" => string.IsNullOrEmpty(value) ? ThrowRequiredVariable(name, defaultValue) : value,
-                "?" => value is null ? ThrowRequiredVariable(name, defaultValue) : value,
-                ":+" => string.IsNullOrEmpty(value) ? "" : Expand(defaultValue, dotenv, strict, environmentOverrides),
-                "+" => value is null ? "" : Expand(defaultValue, dotenv, strict, environmentOverrides),
-                _ => value ?? ""
-            };
-        });
+                // Evaluate only the selected operand, without using the call stack for nesting.
+                (continuations ??= new()).Push((index, limit));
+                (index, limit) = (operandStart, operandEnd);
+            }
+            else if (operation != '+')
+            {
+                result.Append(value);
+            }
+        }
     }
 
-    private static string ThrowRequiredVariable(string name, string message)
+    private static int FindClosingBrace(string text, int start, int limit)
+    {
+        // Plain opening braces are literal; a braced reference keeps its closing brace, even when escaped.
+        var depth = 1;
+        for (var index = start; index < limit; index++)
+        {
+            if (text[index] == '$' && index + 1 < limit && text[index + 1] == '{')
+            {
+                depth++;
+                index++;
+            }
+            else if (text[index] == '}' && --depth == 0)
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    private static bool IsNameStart(char value) =>
+        value is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or '_';
+
+    private static bool IsNamePart(char value) => IsNameStart(value) || value is >= '0' and <= '9';
+
+    private static void ThrowRequiredVariable(string name, string message)
         => throw new InvalidOperationException($"Variable '{name}' is required{(string.IsNullOrWhiteSpace(message) ? string.Empty : $": {message}")}");
 
     private static string? ResolveVariable(
