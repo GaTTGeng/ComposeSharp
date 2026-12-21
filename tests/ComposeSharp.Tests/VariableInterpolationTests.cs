@@ -247,6 +247,9 @@ public sealed class VariableInterpolationTests
         Assert.Equal(
             "example/image",
             VariableInterpolator.Expand("${IMAGE:-${FALLBACK_IMAGE}}", values));
+        Assert.Equal(
+            "${LITERAL}",
+            VariableInterpolator.Expand("${IMAGE:-${LITERAL}}", values));
     }
 
     // Interpolation failures surface as validation errors at the document root ("$") and name
