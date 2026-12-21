@@ -183,6 +183,12 @@ These boundaries are part of the public contract today:
 
 If you need exact CLI behavior, BuildKit breadth, Compose watch synchronization, or a full Compose Specification merge/interpolation implementation, use Docker Compose CLI directly for now. Issues that demonstrate a minimal compatibility gap are especially valuable: [open one](https://github.com/GaTTGeng/ComposeSharp/issues/new?template=compose_compatibility_gap.yml).
 
+## Upgrading from 3.1.0 to 4.0.0
+
+ComposeSharp 4.0.0 requires a `net10.0` application. Change your project's `TargetFramework` to `net10.0` and upgrade all ComposeSharp packages you use together. Installing the .NET 10 SDK without retargeting the application is not enough. Keep using a compatible 3.x package if you cannot retarget.
+
+On .NET 10, `ComposeFileMerger.MergeWithEnv` preserves an explicitly empty environment override rather than falling back to the value from `.env`. The dependency injection package uses Microsoft.Extensions 11.0.1; that is the dependency's package version, not a requirement for .NET 11.
+
 ## Upgrading from 3.0.0 to 3.1.0
 
 The 3.1.0 release supports .NET 8, 9 and 10 across all four packages. If you stay on the 3.x line, upgrade the packages you use together. These defaults are unchanged in 3.1.0:
@@ -207,7 +213,7 @@ Check these changes before upgrading: bind sources must already exist, `WatchAsy
 | [`ComposeSharp.Engine`](https://www.nuget.org/packages/ComposeSharp.Engine) | The Docker Engine implementation of `IComposeService`. |
 | [`ComposeSharp.DependencyInjection`](https://www.nuget.org/packages/ComposeSharp.DependencyInjection) | `AddComposeSharp()` for Microsoft dependency injection. |
 
-For the next major release, all four packages target .NET 10 only (`net10.0`). Retarget your application before upgrading. If you still need .NET 8 or 9, stay on a compatible 3.x release. Installing a newer SDK alone does not change your application's target framework.
+Starting with 4.0.0, all four packages target .NET 10 only (`net10.0`). Retarget your application before upgrading. If you still need .NET 8 or 9, stay on a compatible 3.x release. Installing a newer SDK alone does not change your application's target framework.
 
 The engine needs permission to reach Docker Engine; ComposeSharp does not manage Docker Desktop, daemon permissions, registry login state, or remote TLS configuration for you.
 

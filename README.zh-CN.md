@@ -161,6 +161,12 @@ foreach (var volume in preview.Volumes)
 
 默认端点在 Windows 是 `npipe://./pipe/docker_engine`，Unix 是 `unix:///var/run/docker.sock`；也可以通过 `SocketPath` 显式指定。
 
+## 从 3.1.0 升级到 4.0.0
+
+ComposeSharp 4.0.0 要求应用以 `net10.0` 为目标框架。请将项目的 `TargetFramework` 改为 `net10.0`，并同步升级正在使用的 ComposeSharp 包。仅安装 .NET 10 SDK 不会改变应用的目标框架。暂时无法升级的应用可继续使用兼容的 3.x 版本。
+
+在 .NET 10 上，`ComposeFileMerger.MergeWithEnv` 会保留显式设置为空的环境变量，不再回退到 `.env` 中的值。依赖注入包使用 Microsoft.Extensions 11.0.1，这是 NuGet 包版本，不要求应用迁移到 .NET 11。
+
 ## 从 3.0.0 升级到 3.1.0
 
 3.1.0 版的四个包均支持 .NET 8、9 和 10。如果继续使用 3.x，建议将项目用到的包一并升级。3.1.0 保留了以下默认行为：
@@ -185,7 +191,7 @@ foreach (var volume in preview.Volumes)
 | [`ComposeSharp.Engine`](https://www.nuget.org/packages/ComposeSharp.Engine) | 需要 `IComposeService` 的 Docker Engine 实现。 |
 | [`ComposeSharp.DependencyInjection`](https://www.nuget.org/packages/ComposeSharp.DependencyInjection) | 需要 `AddComposeSharp()` 注册扩展。 |
 
-下一主版本的四个包均仅面向 .NET 10（`net10.0`）。升级前请先调整应用的目标框架；如果仍需使用 .NET 8 或 9，请继续使用兼容的 3.x 版本。仅安装新版 SDK 不会改变应用的目标框架。
+4.0.0 的四个包均仅面向 .NET 10（`net10.0`）。升级前请先调整应用的目标框架；如果仍需使用 .NET 8 或 9，请继续使用兼容的 3.x 版本。仅安装新版 SDK 不会改变应用的目标框架。
 
 Docker Desktop/daemon 是否可用、访问权限、远程 TLS 与 registry 登录状态仍由运行环境负责。
 
