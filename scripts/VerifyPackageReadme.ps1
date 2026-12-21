@@ -112,7 +112,12 @@ try {
       <package pattern="ComposeSharp.*" />
     </packageSource>
     <packageSource key="nuget.org">
-      <package pattern="*" />
+      <package pattern="Microsoft.*" />
+      <package pattern="Docker.*" />
+      <package pattern="YamlDotNet" />
+      <package pattern="Newtonsoft.Json" />
+      <package pattern="System.*" />
+      <package pattern="runtime.*" />
     </packageSource>
   </packageSourceMapping>
 </configuration>
