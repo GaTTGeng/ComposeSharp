@@ -10,7 +10,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Breaking changes
 
-- The next major release targets only `net10.0` across all four packages. Applications targeting .NET 8 or 9 must retarget before upgrading or remain on a compatible 3.x release.
+- ComposeSharp 4.0.0 targets only `net10.0` across all four packages. Applications targeting .NET 8 or 9 must retarget before upgrading or remain on a compatible 3.x release.
 - On .NET 10, `ComposeFileMerger.MergeWithEnv` preserves explicit empty overrides rather than falling back to `.env` as on .NET 8.
 
 ### Fixed
