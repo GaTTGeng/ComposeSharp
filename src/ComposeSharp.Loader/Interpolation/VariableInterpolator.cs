@@ -1,11 +1,7 @@
 // Rider inspection rationale: TryGetValue is retained because the lookup and fallback decision are intentionally explicit.
 // ReSharper disable CanSimplifyDictionaryTryGetValueWithGetValueOrDefault
-// Rider inspection rationale: The current branch shape is retained to keep interpolation behavior easy to follow.
 // ReSharper disable MergeConditionalExpression
-// Rider inspection rationale: This parameter is part of a public interface contract and is consumed by implementations or callers outside this solution.
 // ReSharper disable UnusedParameter.Global
-using System.Text.RegularExpressions;
-
 namespace ComposeSharp.Loader.Interpolation;
 
 /// <summary>
@@ -13,11 +9,8 @@ namespace ComposeSharp.Loader.Interpolation;
 /// Supports <c>$NAME</c>, <c>${NAME}</c>, <c>$$</c> escaping, and the Compose default
 /// operators (<c>:-</c>, <c>-</c>, <c>:?</c>, <c>?</c>, <c>:+</c>, <c>+</c>).
 /// </summary>
-public static partial class VariableInterpolator
+public static class VariableInterpolator
 {
-    [GeneratedRegex(@"\$\$|\$\{(?<name>[A-Za-z_][A-Za-z0-9_]*)(?:(?<op>:\?|:\+|:-|\+|-|\?)(?<default>[^}]*))?\}|\$(?<shellName>[A-Za-z_][A-Za-z0-9_]*)")]
-    private static partial Regex VariablePattern();
-
     /// <summary>
     /// Expands Compose-style variables in YAML text.
     /// Process environment variables take precedence over values from the project's <c>.env</c> file.
@@ -41,34 +34,123 @@ public static partial class VariableInterpolator
         bool strict,
         IReadOnlyDictionary<string, string>? environmentOverrides)
     {
-        return VariablePattern().Replace(text, match =>
+        var result = new System.Text.StringBuilder(text.Length);
+        for (var index = 0; index < text.Length;)
         {
-            // $$ escapes to a literal dollar; bare $NAME resolves without any default operator.
-            if (match.Value == "$$") return "$";
-
-            if (match.Groups["shellName"].Success)
-                return ResolveVariable(match.Groups["shellName"].Value, dotenv, environmentOverrides) ?? "";
-
-            var name = match.Groups["name"].Value;
-            var op = match.Groups["op"].Success ? match.Groups["op"].Value : "";
-            var defaultValue = match.Groups["default"].Success ? match.Groups["default"].Value : "";
-
-            var value = ResolveVariable(name, dotenv, environmentOverrides);
-
-            // Colon operators treat empty string as unset; bare operators only treat missing as unset.
-            // Alternate/default values are expanded recursively so nested ${} inside them works.
-            return op switch
+            if (text[index] != '$')
             {
-                ":-" => string.IsNullOrEmpty(value) ? Expand(defaultValue, dotenv, strict, environmentOverrides) : value,
-                "-" => value is null ? Expand(defaultValue, dotenv, strict, environmentOverrides) : value,
-                ":?" => string.IsNullOrEmpty(value) ? ThrowRequiredVariable(name, defaultValue) : value,
-                "?" => value is null ? ThrowRequiredVariable(name, defaultValue) : value,
-                ":+" => string.IsNullOrEmpty(value) ? "" : Expand(defaultValue, dotenv, strict, environmentOverrides),
-                "+" => value is null ? "" : Expand(defaultValue, dotenv, strict, environmentOverrides),
-                _ => value ?? ""
-            };
-        });
+                result.Append(text[index++]);
+                continue;
+            }
+
+            if (index + 1 < text.Length && text[index + 1] == '$')
+            {
+                result.Append('$');
+                index += 2;
+                continue;
+            }
+
+            if (index + 1 < text.Length && text[index + 1] == '{' &&
+                TryReadBracedExpression(text, index, out var expression, out var end))
+            {
+                result.Append(ResolveExpression(expression, dotenv, strict, environmentOverrides));
+                index = end + 1;
+                continue;
+            }
+
+            if (index + 1 < text.Length && IsNameStart(text[index + 1]))
+            {
+                var nameEnd = index + 2;
+                while (nameEnd < text.Length && IsNamePart(text[nameEnd]))
+                    nameEnd++;
+
+                var name = text[(index + 1)..nameEnd];
+                result.Append(ResolveVariable(name, dotenv, environmentOverrides) ?? string.Empty);
+                index = nameEnd;
+                continue;
+            }
+
+            result.Append('$');
+            index++;
+        }
+
+        return result.ToString();
     }
+
+    private static string ResolveExpression(
+        string expression,
+        IReadOnlyDictionary<string, string> dotenv,
+        bool strict,
+        IReadOnlyDictionary<string, string>? environmentOverrides)
+    {
+        var nameEnd = 0;
+        while (nameEnd < expression.Length && IsNamePart(expression[nameEnd]))
+            nameEnd++;
+
+        if (nameEnd == 0 || !IsNameStart(expression[0]))
+            return "${" + expression + "}";
+
+        var name = expression[..nameEnd];
+        var remainder = expression[nameEnd..];
+        var op = string.Empty;
+        var defaultValue = string.Empty;
+
+        foreach (var candidate in new[] { ":-", ":?", ":+", "-", "?", "+" })
+        {
+            if (remainder.StartsWith(candidate, StringComparison.Ordinal))
+            {
+                op = candidate;
+                defaultValue = remainder[candidate.Length..];
+                break;
+            }
+        }
+
+        if (remainder.Length != 0 && op.Length == 0)
+            return "${" + expression + "}";
+
+        var value = ResolveVariable(name, dotenv, environmentOverrides);
+        return op switch
+        {
+            ":-" => string.IsNullOrEmpty(value) ? Expand(defaultValue, dotenv, strict, environmentOverrides) : value,
+            "-" => value is null ? Expand(defaultValue, dotenv, strict, environmentOverrides) : value,
+            ":?" => string.IsNullOrEmpty(value) ? ThrowRequiredVariable(name, defaultValue) : value,
+            "?" => value is null ? ThrowRequiredVariable(name, defaultValue) : value,
+            ":+" => string.IsNullOrEmpty(value) ? string.Empty : Expand(defaultValue, dotenv, strict, environmentOverrides),
+            "+" => value is null ? string.Empty : Expand(defaultValue, dotenv, strict, environmentOverrides),
+            _ => value ?? string.Empty
+        };
+    }
+
+    private static bool TryReadBracedExpression(string text, int start, out string expression, out int end)
+    {
+        var depth = 1;
+        for (var index = start + 2; index < text.Length; index++)
+        {
+            if (text[index] == '$' && index + 1 < text.Length && text[index + 1] == '{')
+            {
+                depth++;
+                index++;
+                continue;
+            }
+
+            if (text[index] == '}' && --depth == 0)
+            {
+                expression = text[(start + 2)..index];
+                end = index;
+                return true;
+            }
+        }
+
+        expression = string.Empty;
+        end = -1;
+        return false;
+    }
+
+    private static bool IsNameStart(char value) => value is >= 'A' and <= 'Z' ||
+                                                    value is >= 'a' and <= 'z' ||
+                                                    value == '_';
+
+    private static bool IsNamePart(char value) => IsNameStart(value) || value is >= '0' and <= '9';
 
     private static string ThrowRequiredVariable(string name, string message)
         => throw new InvalidOperationException($"Variable '{name}' is required{(string.IsNullOrWhiteSpace(message) ? string.Empty : $": {message}")}");
@@ -104,8 +186,6 @@ public static partial class VariableInterpolator
             {
                 if (string.Equals(key, name, comparison))
                 {
-                    // Process environment assignments are applied in enumeration order, so the last
-                    // Windows alias must win when an ordinal dictionary contains multiple casings.
                     matchedValue = candidate;
                     found = true;
                 }
