@@ -1007,7 +1007,7 @@ public sealed partial class ComposeService : IComposeService
         {
             Name = context.ProjectName,
             WorkingDirectory = context.WorkingDirectory,
-            ConfigFiles = [context.ComposeFileName],
+            ConfigFiles = [project.ComposeFilePath],
             Services = ProfileServiceSelector.Select(project, context.Profiles).Select(service => service.Name).ToList(),
             Networks = project.Networks.ToList(),
             Volumes = project.Volumes.ToList(),
