@@ -13,10 +13,10 @@ internal static class ProfileServiceSelector
         IReadOnlyList<string>? explicitServices = null)
     {
         // Selection rules, in order:
-        // 1. An explicit service list wins and bypasses profile filtering entirely.
+        // 1. An explicit service list bypasses profiles; an empty list selects nothing.
         // 2. With no active profiles, only services without a profiles section are selected.
         // 3. Otherwise a service is selected when it has no profiles or matches any active profile.
-        if (explicitServices is { Count: > 0 })
+        if (explicitServices is not null)
         {
             // Explicit-service bypass: no profile filtering is applied at all.
             return project.Services
