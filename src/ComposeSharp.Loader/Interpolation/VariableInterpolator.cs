@@ -126,7 +126,247 @@ public static class VariableInterpolator
         var depth = 1;
         for (var index = start + 2; index < text.Length; index++)
         {
-            if (text[index] == '$' && index + 1 < text.Length && text[index + 1] == '{')
+            if (text[index] == '
+                depth++;
+                index++;
+                continue;
+            }
+
+            if (text[index] == '}' && --depth == 0)
+            {
+                expression = text[(start + 2)..index];
+                end = index;
+                return true;
+            }
+        }
+
+        expression = string.Empty;
+        end = -1;
+        return false;
+    }
+
+    private static bool IsNameStart(char value) => value is >= 'A' and <= 'Z' ||
+                                                    value is >= 'a' and <= 'z' ||
+                                                    value == '_';
+
+    private static bool IsNamePart(char value) => IsNameStart(value) || value is >= '0' and <= '9';
+
+    private static string ThrowRequiredVariable(string name, string message)
+        => throw new InvalidOperationException($"Variable '{name}' is required{(string.IsNullOrWhiteSpace(message) ? string.Empty : $": {message}")}");
+
+    private static string? ResolveVariable(
+        string name,
+        IReadOnlyDictionary<string, string> dotenv,
+        IReadOnlyDictionary<string, string>? environmentOverrides)
+    {
+        // Per-call values replace process environment values, preserving MergeWithEnv precedence without global mutation.
+        if (TryGetEnvironmentOverride(environmentOverrides, name, out var overrideValue))
+            return overrideValue;
+
+        var value = Environment.GetEnvironmentVariable(name);
+        if (value is not null) return value;
+        return dotenv.TryGetValue(name, out var dotEnvValue) ? dotEnvValue : null;
+    }
+
+    private static bool TryGetEnvironmentOverride(
+        IReadOnlyDictionary<string, string>? environmentOverrides,
+        string name,
+        out string value)
+    {
+        if (environmentOverrides is not null)
+        {
+            var comparison = OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+            var found = false;
+            var matchedValue = string.Empty;
+
+            foreach (var (key, candidate) in environmentOverrides)
+            {
+                if (string.Equals(key, name, comparison))
+                {
+                    matchedValue = candidate;
+                    found = true;
+                }
+            }
+
+            if (found)
+            {
+                value = matchedValue;
+                return true;
+            }
+        }
+
+        value = null!;
+        return false;
+    }
+}
+// ReSharper restore UnusedParameter.Global
+// ReSharper restore MergeConditionalExpression
+// ReSharper restore CanSimplifyDictionaryTryGetValueWithGetValueOrDefault
+ && index + 1 < text.Length && text[index + 1] == '
+                depth++;
+                index++;
+                continue;
+            }
+
+            if (text[index] == '}' && --depth == 0)
+            {
+                expression = text[(start + 2)..index];
+                end = index;
+                return true;
+            }
+        }
+
+        expression = string.Empty;
+        end = -1;
+        return false;
+    }
+
+    private static bool IsNameStart(char value) => value is >= 'A' and <= 'Z' ||
+                                                    value is >= 'a' and <= 'z' ||
+                                                    value == '_';
+
+    private static bool IsNamePart(char value) => IsNameStart(value) || value is >= '0' and <= '9';
+
+    private static string ThrowRequiredVariable(string name, string message)
+        => throw new InvalidOperationException($"Variable '{name}' is required{(string.IsNullOrWhiteSpace(message) ? string.Empty : $": {message}")}");
+
+    private static string? ResolveVariable(
+        string name,
+        IReadOnlyDictionary<string, string> dotenv,
+        IReadOnlyDictionary<string, string>? environmentOverrides)
+    {
+        // Per-call values replace process environment values, preserving MergeWithEnv precedence without global mutation.
+        if (TryGetEnvironmentOverride(environmentOverrides, name, out var overrideValue))
+            return overrideValue;
+
+        var value = Environment.GetEnvironmentVariable(name);
+        if (value is not null) return value;
+        return dotenv.TryGetValue(name, out var dotEnvValue) ? dotEnvValue : null;
+    }
+
+    private static bool TryGetEnvironmentOverride(
+        IReadOnlyDictionary<string, string>? environmentOverrides,
+        string name,
+        out string value)
+    {
+        if (environmentOverrides is not null)
+        {
+            var comparison = OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+            var found = false;
+            var matchedValue = string.Empty;
+
+            foreach (var (key, candidate) in environmentOverrides)
+            {
+                if (string.Equals(key, name, comparison))
+                {
+                    matchedValue = candidate;
+                    found = true;
+                }
+            }
+
+            if (found)
+            {
+                value = matchedValue;
+                return true;
+            }
+        }
+
+        value = null!;
+        return false;
+    }
+}
+// ReSharper restore UnusedParameter.Global
+// ReSharper restore MergeConditionalExpression
+// ReSharper restore CanSimplifyDictionaryTryGetValueWithGetValueOrDefault
+)
+            {
+                index++;
+                continue;
+            }
+
+            if (text[index] == '
+                depth++;
+                index++;
+                continue;
+            }
+
+            if (text[index] == '}' && --depth == 0)
+            {
+                expression = text[(start + 2)..index];
+                end = index;
+                return true;
+            }
+        }
+
+        expression = string.Empty;
+        end = -1;
+        return false;
+    }
+
+    private static bool IsNameStart(char value) => value is >= 'A' and <= 'Z' ||
+                                                    value is >= 'a' and <= 'z' ||
+                                                    value == '_';
+
+    private static bool IsNamePart(char value) => IsNameStart(value) || value is >= '0' and <= '9';
+
+    private static string ThrowRequiredVariable(string name, string message)
+        => throw new InvalidOperationException($"Variable '{name}' is required{(string.IsNullOrWhiteSpace(message) ? string.Empty : $": {message}")}");
+
+    private static string? ResolveVariable(
+        string name,
+        IReadOnlyDictionary<string, string> dotenv,
+        IReadOnlyDictionary<string, string>? environmentOverrides)
+    {
+        // Per-call values replace process environment values, preserving MergeWithEnv precedence without global mutation.
+        if (TryGetEnvironmentOverride(environmentOverrides, name, out var overrideValue))
+            return overrideValue;
+
+        var value = Environment.GetEnvironmentVariable(name);
+        if (value is not null) return value;
+        return dotenv.TryGetValue(name, out var dotEnvValue) ? dotEnvValue : null;
+    }
+
+    private static bool TryGetEnvironmentOverride(
+        IReadOnlyDictionary<string, string>? environmentOverrides,
+        string name,
+        out string value)
+    {
+        if (environmentOverrides is not null)
+        {
+            var comparison = OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+            var found = false;
+            var matchedValue = string.Empty;
+
+            foreach (var (key, candidate) in environmentOverrides)
+            {
+                if (string.Equals(key, name, comparison))
+                {
+                    matchedValue = candidate;
+                    found = true;
+                }
+            }
+
+            if (found)
+            {
+                value = matchedValue;
+                return true;
+            }
+        }
+
+        value = null!;
+        return false;
+    }
+}
+// ReSharper restore UnusedParameter.Global
+// ReSharper restore MergeConditionalExpression
+// ReSharper restore CanSimplifyDictionaryTryGetValueWithGetValueOrDefault
+ && index + 1 < text.Length && text[index + 1] == '{')
             {
                 depth++;
                 index++;
