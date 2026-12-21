@@ -6,14 +6,17 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-21
+
 ### Breaking changes
 
-- The next major release targets only `net10.0` across all four packages. Applications targeting .NET 8 or 9 must retarget before upgrading or remain on a compatible 3.x release.
+- ComposeSharp 4.0.0 targets only `net10.0` across all four packages. Applications targeting .NET 8 or 9 must retarget before upgrading or remain on a compatible 3.x release.
 - On .NET 10, `ComposeFileMerger.MergeWithEnv` preserves explicit empty overrides rather than falling back to `.env` as on .NET 8.
 
 ### Fixed
 
 - Build, pull, push, stop, kill, remove, pause, unpause, logs, status, image listing, and wait treat an explicitly empty service selection as a no-op without opening a Docker client. Omitted selections and named services keep their previous behavior.
+- `LoadProject` and `GenerateAsync` report the absolute path of the Compose file actually loaded, including conventional-name fallback.
 
 ## [3.1.0] - 2026-12-14
 
@@ -97,7 +100,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Published the open-source SDK repository foundation: NuGet metadata, source-link and symbol packages, CI, trusted-publishing release workflow, contribution guidance, and security/support policies.
 - Documented the Api, Loader, Engine, and DependencyInjection packages with .NET and Docker Engine requirements.
 
-[Unreleased]: https://github.com/GaTTGeng/ComposeSharp/compare/3.1.0...HEAD
+[Unreleased]: https://github.com/GaTTGeng/ComposeSharp/compare/4.0.0...HEAD
+[4.0.0]: https://github.com/GaTTGeng/ComposeSharp/compare/3.1.0...4.0.0
 [3.1.0]: https://github.com/GaTTGeng/ComposeSharp/compare/3.0.0...3.1.0
 [3.0.0]: https://github.com/GaTTGeng/ComposeSharp/compare/2.0.0...3.0.0
 [2.0.0]: https://github.com/GaTTGeng/ComposeSharp/releases/tag/2.0.0
