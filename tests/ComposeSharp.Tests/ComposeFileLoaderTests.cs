@@ -49,6 +49,22 @@ public class ComposeFileLoaderTests : IDisposable
     }
 
     [Fact]
+    public void Load_FallbackReportsResolvedComposeFile()
+    {
+        var composePath = Path.Combine(_tempDir, "compose.yaml");
+        File.WriteAllText(composePath, """
+            services:
+              web:
+                image: nginx
+            """);
+
+        var loader = new ComposeFileLoader();
+        var project = loader.Load(_tempDir, "docker-compose.yml");
+
+        Assert.Equal(Path.GetFullPath(composePath), project.ComposeFilePath);
+    }
+
+    [Fact]
     public void Load_WithVolumes()
     {
         File.WriteAllText(Path.Combine(_tempDir, "docker-compose.yml"), """

@@ -19,6 +19,9 @@ public sealed record ComposeProject(
     IReadOnlyList<string> Configs,
     IReadOnlyDictionary<string, string> Extensions)
 {
+    /// <summary>Absolute path of the primary Compose file that was actually loaded.</summary>
+    public string ComposeFilePath { get; init; } = string.Empty;
+
     /// <summary>Managed and external volume settings keyed by the logical volume name.</summary>
     public IReadOnlyDictionary<string, ComposeVolume> VolumeDefinitions { get; init; } =
         new Dictionary<string, ComposeVolume>(StringComparer.Ordinal);
