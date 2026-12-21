@@ -241,6 +241,8 @@ public sealed class VariableInterpolationTests
     [InlineData("${PREFIX_VALUE:+a${PREFIX_MISSING:-b}c}", "abc")]
     [InlineData("${PREFIX_EMPTY+${PREFIX_VALUE}}", "provided")]
     [InlineData("${PREFIX_MISSING:-$${LITERAL} suffix}", "${LITERAL} suffix")]
+    [InlineData("${PREFIX_MISSING:-[{]}", "[{]")]
+    [InlineData("${PREFIX_VALUE:-[{]}", "provided")]
     public void Expand_ResolvesNestedOperandsWithoutLeavingBraces(string input, string expected)
     {
         var prefix = "COMPOSESHARP_NESTED_" + Guid.NewGuid().ToString("N");

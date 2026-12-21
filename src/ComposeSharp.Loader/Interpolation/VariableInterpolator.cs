@@ -138,14 +138,19 @@ public static class VariableInterpolator
 
     private static int FindClosingBrace(string text, int start, int limit)
     {
-        // Literal braces can appear in an operand, including in an escaped braced reference.
+        // Plain opening braces are literal; a braced reference keeps its closing brace, even when escaped.
         var depth = 1;
         for (var index = start; index < limit; index++)
         {
-            if (text[index] == '{')
+            if (text[index] == '$' && index + 1 < limit && text[index + 1] == '{')
+            {
                 depth++;
+                index++;
+            }
             else if (text[index] == '}' && --depth == 0)
+            {
                 return index;
+            }
         }
 
         return -1;
