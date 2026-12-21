@@ -949,7 +949,7 @@ public sealed partial class ComposeService : IComposeService
         {
             Name = name,
             WorkingDirectory = render ? project.WorkingDirectory : context.WorkingDirectory,
-            ConfigFiles = [context.ComposeFileName],
+            ConfigFiles = [project.ComposeFilePath],
             Services = services.Select(service => service.Name).ToList(),
             Networks = project.Networks.ToList(),
             Volumes = project.Volumes.ToList(),
