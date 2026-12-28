@@ -282,6 +282,7 @@ public sealed partial class ComposeFileLoader
             configs,
             extensions)
         {
+            ComposeFilePath = composePath,
             VolumeDefinitions = volumes,
             Diagnostics = diagnostics,
             PublishedPortRanges = publishedPortRanges

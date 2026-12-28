@@ -110,6 +110,18 @@ public sealed class ProfileServiceSelectorTests
         Assert.Empty(services);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("debug")]
+    public void Select_ExplicitEmptyIsNotTheDefaultSelection(string? activeProfile)
+    {
+        var project = CreateProject();
+        string[]? profiles = activeProfile is null ? null : [activeProfile];
+
+        Assert.NotEmpty(ProfileServiceSelector.Select(project, profiles, explicitServices: null));
+        Assert.Empty(ProfileServiceSelector.Select(project, profiles, explicitServices: []));
+    }
+
     // Explicitly named services bypass profile filtering entirely, matching Docker Compose CLI behavior.
     [Fact]
     public void Select_ExplicitServiceBypassesProfileFiltering()

@@ -1,3 +1,5 @@
+using ComposeSharp.Api;
+
 namespace ComposeSharp.Engine.Internal;
 
 internal static class ContainerExport
@@ -13,15 +15,24 @@ internal static class ContainerExport
             await using (archive)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await using var output = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                    81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                ExportFileSystem.ValidateDestination(outputPath);
+                await using var output = ExportFileSystem.CreatePrivateTemporary(temporaryPath);
                 ownsTemporaryFile = true;
+                ExportFileSystem.VerifyPrivateTemporary(output);
                 await archive.CopyToAsync(output, cancellationToken);
             }
 
-            // Both streams have finished; publish within the destination's directory.
+            // Both streams have completed. Check the target again and publish within the same directory.
             cancellationToken.ThrowIfCancellationRequested();
-            File.Move(temporaryPath, outputPath, overwrite: true);
+            ExportFileSystem.ValidateDestination(outputPath);
+            cancellationToken.ThrowIfCancellationRequested();
+            try { ExportFileSystem.Commit(temporaryPath, outputPath); }
+            catch (ComposeExportCommitOutcomeUnknownException)
+            {
+                // Do not try to undo an ambiguous publish or delete its remaining temporary file.
+                ownsTemporaryFile = false;
+                throw;
+            }
             ownsTemporaryFile = false;
         }
         finally

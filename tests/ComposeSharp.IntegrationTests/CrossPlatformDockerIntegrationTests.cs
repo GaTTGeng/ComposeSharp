@@ -1,8 +1,11 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using ComposeSharp.Api;
 using ComposeSharp.Engine;
+using ComposeSharp.Engine.Internal;
 using ComposeSharp.Loader;
 using Docker.DotNet;
 using Docker.DotNet.Models;
@@ -95,6 +98,77 @@ public class CrossPlatformDockerIntegrationTests
         finally
         {
             await SafeCleanupAsync(service, context, directory, removeVolumes: true);
+        }
+    }
+
+    [Fact]
+    public async Task ExportAsync_PublishesPrivateCompleteArchiveOnLinux()
+    {
+        var env = GetRequiredEnvironmentOrSkip();
+        if (env is null || !OperatingSystem.IsLinux()) return; // Docker does not export Windows containers.
+        await EnsureImageReadyAsync(env);
+        var (context, directory) = CreateTempProject("xp-export", $"""
+            services:
+              app:
+                image: {env.Image}
+                command: {env.SleepCommandYaml}
+            """);
+        var service = new ComposeService();
+        var output = Path.Combine(directory, "export.tar");
+
+        try
+        {
+            await service.UpAsync(context);
+            await File.WriteAllTextAsync(output, "old bytes");
+            File.SetUnixFileMode(output, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
+            await service.ExportAsync(context, new ComposeExportOptions { Service = "app", OutputPath = output });
+
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(output));
+            using var archive = File.OpenRead(output);
+            using var tar = new System.Formats.Tar.TarReader(archive);
+            Assert.NotNull(tar.GetNextEntry());
+            Assert.Empty(Directory.EnumerateFiles(directory, ".compose-export-*.tmp"));
+        }
+        finally
+        {
+            await SafeCleanupAsync(service, context, directory, removeVolumes: true);
+        }
+    }
+
+    [Fact]
+    public async Task WindowsExportPublication_InstallsAPrivateOwnerOnlyDacl()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        // The Windows Engine cannot export Windows containers; supply a completed fixture
+        // archive while running the real Windows filesystem publication path.
+        var directory = Directory.CreateTempSubdirectory("xp-export-acl").FullName;
+        var replacement = new byte[] { 1, 2, 3 };
+        try
+        {
+            var path = Path.Combine(directory, "export.tar");
+            await File.WriteAllTextAsync(path, "previous output");
+            var target = new FileInfo(path);
+            var previousSecurity = target.GetAccessControl();
+            previousSecurity.AddAccessRule(new FileSystemAccessRule(
+                new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null),
+                FileSystemRights.Read, AccessControlType.Allow));
+            target.SetAccessControl(previousSecurity);
+
+            using var identity = WindowsIdentity.GetCurrent();
+            await ContainerExport.WriteAsync(new MemoryStream(replacement), path, default);
+            Assert.Equal(replacement, await File.ReadAllBytesAsync(path));
+            var actual = target.GetAccessControl();
+            Assert.Equal(identity.User, actual.GetOwner(typeof(SecurityIdentifier)));
+            Assert.True(actual.AreAccessRulesProtected);
+            var rule = Assert.Single(actual.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>());
+            Assert.Equal(identity.User, rule.IdentityReference);
+            Assert.Equal(AccessControlType.Allow, rule.AccessControlType);
+            Assert.False(rule.IsInherited);
+            Assert.Equal(path, Assert.Single(Directory.EnumerateFiles(directory)));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
         }
     }
 

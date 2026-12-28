@@ -232,6 +232,52 @@ public sealed class VariableInterpolationTests
         });
     }
 
+    [Theory]
+    [InlineData("${PREFIX_VALUE:-${PREFIX_MISSING:?not selected}}", "provided")]
+    [InlineData("${PREFIX_MISSING:-${PREFIX_VALUE:-default}}", "provided")]
+    [InlineData("${PREFIX_MISSING:-${PREFIX_ALSO_MISSING:-default}}", "default")]
+    [InlineData("${PREFIX_EMPTY:-${PREFIX_VALUE}}", "provided")]
+    [InlineData("${PREFIX_EMPTY-${PREFIX_VALUE}}", "")]
+    [InlineData("${PREFIX_VALUE:+a${PREFIX_MISSING:-b}c}", "abc")]
+    [InlineData("${PREFIX_EMPTY+${PREFIX_VALUE}}", "provided")]
+    [InlineData("${PREFIX_MISSING:-$${LITERAL} suffix}", "${LITERAL} suffix")]
+    [InlineData("${PREFIX_MISSING:-[{]}", "[{]")]
+    [InlineData("${PREFIX_VALUE:-[{]}", "provided")]
+    public void Expand_ResolvesNestedOperandsWithoutLeavingBraces(string input, string expected)
+    {
+        var prefix = "COMPOSESHARP_NESTED_" + Guid.NewGuid().ToString("N");
+        var values = new Dictionary<string, string>
+        {
+            [prefix + "_VALUE"] = "provided",
+            [prefix + "_EMPTY"] = string.Empty
+        };
+
+        Assert.Equal(expected, VariableInterpolator.Expand(
+            input.Replace("PREFIX", prefix, StringComparison.Ordinal), values));
+    }
+
+    [Fact]
+    public void Load_ExpandsNestedImageAndEnvironmentValues()
+    {
+        var prefix = "COMPOSESHARP_NESTED_" + Guid.NewGuid().ToString("N");
+        WithFixture(
+            prefix + "_FALLBACK=v1",
+            string.Empty,
+            """
+            services:
+              app:
+                image: "example/image:${PREFIX_TAG:-${PREFIX_FALLBACK:-stable}}"
+                environment:
+                  - RELEASE=${PREFIX_TAG:-${PREFIX_FALLBACK:-stable}}
+            """.Replace("PREFIX", prefix, StringComparison.Ordinal),
+            project =>
+            {
+                var service = Assert.Single(project.Services);
+                Assert.Equal("example/image:v1", service.Image);
+                Assert.Contains("RELEASE=v1", service.Environment);
+            });
+    }
+
     // Interpolation failures surface as validation errors at the document root ("$") and name
     // both the missing variable and the compose file that referenced it.
     [Fact]
