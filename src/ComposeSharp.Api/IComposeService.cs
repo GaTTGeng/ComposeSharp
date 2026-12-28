@@ -168,8 +168,14 @@ public interface IComposeService
     /// <summary>Exports a service container's filesystem to a local archive.</summary>
     /// <remarks>
     /// Uses the Docker Engine export endpoint and supports replica selection via the options
-    /// rather than assuming the replica-1 container name.
+    /// rather than assuming the replica-1 container name. On Windows and Linux, publishes only
+    /// a complete archive by replacing the output path with a new owner-only file. The previous
+    /// file's permissions, ownership and hard links are not transferred. Use a trusted output
+    /// directory on a local filesystem that supports atomic replacement.
     /// </remarks>
+    /// <exception cref="ComposeExportCommitOutcomeUnknownException">
+    /// The output replacement did not report success. Inspect the output before retrying.
+    /// </exception>
     Task ExportAsync(ComposeProjectContext context, ComposeExportOptions options, CancellationToken cancellationToken = default);
 
     /// <summary>Commits a service container to a new image and returns the image reference.</summary>

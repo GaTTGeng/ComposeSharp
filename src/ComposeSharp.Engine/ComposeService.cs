@@ -851,11 +851,7 @@ public sealed partial class ComposeService : IComposeService
             yield return change;
     }
 
-    /// <summary>Writes a container filesystem tarball for a service replica to <c>OutputPath</c>.</summary>
-    /// <remarks>
-    /// Uses the Docker Engine export endpoint and supports replica selection via <c>Index</c>
-    /// rather than assuming the replica-1 container name.
-    /// </remarks>
+    /// <inheritdoc />
     public async Task ExportAsync(ComposeProjectContext context, ComposeExportOptions options, CancellationToken cancellationToken = default)
     {
         // Validate inputs, then resolve the target container and stream its filesystem to the output file.
@@ -874,10 +870,8 @@ public sealed partial class ComposeService : IComposeService
             throw new ArgumentException("The output path must include a parent directory.", nameof(options));
         Directory.CreateDirectory(outputDirectory);
 
-        await using var archive = await client.Containers.ExportContainerAsync(container.ID, cancellationToken);
-        await using var output = new FileStream(outputPath, FileMode.Create, FileAccess.Write, FileShare.None,
-            81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        await archive.CopyToAsync(output, cancellationToken);
+        var archive = await client.Containers.ExportContainerAsync(container.ID, cancellationToken);
+        await ContainerExport.WriteAsync(archive, outputPath, cancellationToken);
     }
 
     /// <summary>Creates an image from a service container and returns the resulting image reference.</summary>
