@@ -4,14 +4,15 @@ using Docker.DotNet;
 namespace ComposeSharp.Engine;
 
 /// <summary>Creates Docker API clients for the platform's default or a caller-supplied daemon endpoint.</summary>
-internal sealed class DockerClientFactory
+internal sealed class DockerClientFactory(Func<Uri, DockerClient>? createClient = null)
 {
     /// <summary>Creates a client connected to the given socket path, or the platform default when null.</summary>
     public DockerClient CreateClient(string? socketPath = null)
     {
         // Resolve the daemon endpoint, then hand back a fresh client for the caller to dispose.
         var endpoint = GetDockerSocketEndpoint(socketPath);
-        return new DockerClientConfiguration(new Uri(endpoint)).CreateClient();
+        var uri = new Uri(endpoint);
+        return createClient?.Invoke(uri) ?? new DockerClientConfiguration(uri).CreateClient();
     }
 
     internal static string GetDockerSocketEndpoint(string? socketPath)

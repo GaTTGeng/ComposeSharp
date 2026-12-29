@@ -19,13 +19,23 @@ namespace ComposeSharp.Engine;
 public sealed partial class ComposeService : IComposeService
 {
     private readonly ComposeFileLoader _loader = new();
-    private readonly DockerClientFactory _clientFactory = new();
+    private readonly DockerClientFactory _clientFactory;
     private readonly ContainerLifecycle _containers = new();
     private readonly NetworkManager _networks = new();
     private readonly ImageManager _images = new();
     private readonly LogStreamer _logs = new();
     private readonly ProcessInspector _processes = new();
     private readonly EventStreamer _events = new();
+
+    /// <summary>Creates a Compose service backed by the configured Docker daemon.</summary>
+    public ComposeService() : this(new DockerClientFactory())
+    {
+    }
+
+    internal ComposeService(DockerClientFactory clientFactory)
+    {
+        _clientFactory = clientFactory;
+    }
 
     /// <summary>
     /// Builds images for the selected services that define a <c>build</c> section.
@@ -540,6 +550,10 @@ public sealed partial class ComposeService : IComposeService
     }
 
     /// <summary>Lists the project's containers (including stopped ones by default) as status summaries.</summary>
+    /// <remarks>
+    /// Containers listed as exited or dead are inspected for their exit code. A container that
+    /// disappears before inspection is omitted; other inspection errors are propagated.
+    /// </remarks>
     public async Task<IReadOnlyList<ContainerSummary>> PsAsync(ComposeProjectContext context, ComposePsOptions? options = null, CancellationToken cancellationToken = default)
     {
         if (options?.Services is { Count: 0 }) return [];
@@ -554,6 +568,29 @@ public sealed partial class ComposeService : IComposeService
         var result = new List<ContainerSummary>();
         foreach (var container in containers)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            var exitCode = 0;
+            if (container.State is "exited" or "dead")
+            {
+                try
+                {
+                    var inspection = await client.Containers.InspectContainerAsync(container.ID, cancellationToken);
+                    if (inspection.State is { Status: "exited" or "dead" } state)
+                    {
+                        // Windows exit codes can arrive as unsigned 32-bit values.
+                        // Preserve those bits in the existing signed result without truncating a wider value.
+                        exitCode = state.ExitCode > int.MaxValue
+                            ? unchecked((int)checked((uint)state.ExitCode))
+                            : checked((int)state.ExitCode);
+                    }
+                }
+                catch (DockerContainerNotFoundException)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    continue;
+                }
+            }
+
             var labels = container.Labels ?? new Dictionary<string, string>();
             labels.TryGetValue(ComposeConstants.ServiceLabel, out var serviceName);
 
@@ -569,7 +606,7 @@ public sealed partial class ComposeService : IComposeService
                 Created = new DateTimeOffset(container.Created).ToUnixTimeSeconds(),
                 State = container.State,
                 Status = container.Status,
-                ExitCode = container.Status.Contains("Exit") ? 1 : 0,
+                ExitCode = exitCode,
                 Publishers = (container.Ports ?? []).Select(p => new PortPublisher
                 {
                     TargetPort = p.PrivatePort,
