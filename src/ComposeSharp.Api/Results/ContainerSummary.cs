@@ -46,7 +46,10 @@ public sealed record ContainerSummary
     /// <summary>Health check status when the container defines one.</summary>
     public string? Health { get; init; }
 
-    /// <summary>Process exit code when the container has stopped.</summary>
+    /// <summary>
+    /// Docker's exit code for an exited or dead container, or 0 when no exit code is available.
+    /// Unsigned 32-bit Windows exit codes retain their bits in this signed value.
+    /// </summary>
     public int ExitCode { get; init; }
 
     /// <summary>Published port mappings of the container.</summary>

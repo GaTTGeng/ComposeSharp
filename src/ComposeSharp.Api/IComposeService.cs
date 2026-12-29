@@ -104,6 +104,10 @@ public interface IComposeService
     Task UnPauseAsync(ComposeProjectContext context, ComposePauseOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Lists the project's containers with their state, ports, and labels.</summary>
+    /// <remarks>
+    /// Containers listed as exited or dead are inspected for their exit code. A container that
+    /// disappears before inspection is omitted; other inspection errors are propagated.
+    /// </remarks>
     Task<IReadOnlyList<ContainerSummary>> PsAsync(ComposeProjectContext context, ComposePsOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Lists Compose projects and derives their aggregate status from project-labeled containers.</summary>
