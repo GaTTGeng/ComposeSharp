@@ -14,53 +14,66 @@ namespace ComposeSharp.Engine.Internal;
 /// </summary>
 internal sealed class LogStreamer
 {
-    public async Task<string> ReadLogsAsync(DockerClient client, string containerId, string tail, bool follow, CancellationToken ct)
-    {
-        using var stream = await client.Containers.GetContainerLogsAsync(containerId, false,
-            new ContainerLogsParameters { ShowStdout = true, ShowStderr = true, Follow = follow, Tail = tail }, ct);
-        // Demultiplex the raw log stream into stdout/stderr text, then concatenate for plain output.
-        var (stdout, stderr) = await stream.ReadOutputToEndAsync(ct);
-        return stdout + stderr;
-    }
-
     public async Task LogsAsync(DockerClient client, string projectName, ComposeLogsOptions options, ILogConsumer? consumer, CancellationToken ct)
     {
         var containers = await GetLogContainersAsync(client, projectName, options.Services, ct);
+        ct.ThrowIfCancellationRequested();
 
-        if (consumer is null)
+        if (consumer is null && !options.Follow)
         {
-            // No consumer: dump each container's log text directly to the console.
+            // Keep snapshot console output grouped by container, stdout then stderr.
             foreach (var container in containers)
             {
-                var text = await ReadLogsAsync(client, container.ID, options.Tail, false, ct);
-                Console.Write(text);
+                using var stream = await OpenLogsAsync(container.ID, ct);
+                var (stdout, stderr) = await stream.ReadOutputToEndAsync(ct);
+                ct.ThrowIfCancellationRequested();
+                Console.Write(stdout + stderr);
             }
             return;
         }
 
-        // With a consumer each container is followed concurrently so interleaved output keeps its order per service.
-        var tasks = containers.Select(container => Task.Run(async () =>
+        // Follow every selected container concurrently; a failed reader must not
+        // leave the call waiting forever for another container's live stream.
+        using var readers = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        try
         {
+            await Task.WhenAll(containers.Select(StreamContainerAsync));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            ct.ThrowIfCancellationRequested();
+            throw;
+        }
+
+        Task<MultiplexedStream> OpenLogsAsync(string id, CancellationToken token) =>
+            client.Containers.GetContainerLogsAsync(id, false, new ContainerLogsParameters
+            {
+                ShowStdout = true, ShowStderr = true, Follow = options.Follow, Tail = options.Tail
+            }, token);
+
+        async Task StreamContainerAsync(ContainerListResponse container)
+        {
+            var token = readers.Token;
             try
             {
-                var svcName = container.Labels != null && container.Labels.TryGetValue(ComposeConstants.ServiceLabel, out var svc) ? svc : container.ID[..12];
-                await foreach (var (line, isStdErr) in StreamLogLinesAsync(client, container.ID, options.Tail, ct))
-                    consumer.OnLog(svcName, line, isStdErr);
-                consumer.OnLogComplete(svcName);
+                using var stream = await OpenLogsAsync(container.ID, token);
+                var service = container.Labels != null && container.Labels.TryGetValue(ComposeConstants.ServiceLabel, out var name)
+                    ? name : container.ID[..Math.Min(container.ID.Length, 12)];
+                await foreach (var (line, isStdErr) in ReadLinesAsync(stream, token))
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (consumer is null) Console.WriteLine(line);
+                    else consumer.OnLog(service, line, isStdErr);
+                }
+                token.ThrowIfCancellationRequested();
+                consumer?.OnLogComplete(service);
             }
-            catch (OperationCanceledException) { }
-        }, ct)).ToArray();
-
-        await Task.WhenAll(tasks);
-    }
-
-    public async IAsyncEnumerable<(string Line, bool IsStdErr)> StreamLogLinesAsync(DockerClient client, string containerId, string tail,
-        [EnumeratorCancellation] CancellationToken ct)
-    {
-        using var stream = await client.Containers.GetContainerLogsAsync(containerId, false,
-            new ContainerLogsParameters { ShowStdout = true, ShowStderr = true, Follow = true, Tail = tail }, ct);
-        await foreach (var line in ReadLinesAsync(stream, ct))
-            yield return line;
+            catch
+            {
+                readers.Cancel();
+                throw;
+            }
+        }
     }
 
     internal static async IAsyncEnumerable<(string Line, bool IsStdErr)> ReadLinesAsync(
