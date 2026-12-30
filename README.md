@@ -161,7 +161,7 @@ The loader can retain fields that the engine does not fully apply. `LoadProject`
 | Project lifecycle | Creates project networks, creates/starts/removes labeled containers, lists project containers, removes project networks and optional volumes, and builds selected services through Docker Engine. |
 | Service operations | Supports start, stop, restart, pause, unpause, kill, remove, run, exec, attach, pull, push, scale, wait, and port lookup. |
 | Inspection | Provides project list with aggregate container status (projects excluded by Docker's default container listing require `All`), containers, images, volumes, logs, process listings via `TopAsync`, and a DOT graph via `VizAsync`. |
-| Streaming | `LogsAsync` reports stdout and stderr identity in callbacks, preserving each stream’s line order. Without a consumer, console output groups stdout before stderr rather than preserving interleaving. `EventsAsync` subscribes to the Docker event stream filtered by the project label. |
+| Streaming | `LogsAsync` reports stdout and stderr identity in callbacks, preserving each stream’s line order. Without a consumer, snapshots group stdout before stderr. Set `Follow = true` for live lines in either mode; cancel the call to stop following. `EventsAsync` subscribes to the Docker event stream filtered by the project label. |
 | File change signal | `WatchAsync` reports the first change per service with an explicit build context, then completes. Shared contexts notify every associated service. It does not start services, rebuild, or synchronize files. |
 
 ### Important implementation boundaries

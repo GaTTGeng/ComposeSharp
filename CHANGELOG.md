@@ -6,6 +6,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `LogsAsync` respects `Follow` for both console output and callbacks, and propagates caller cancellation.
+
 ## [4.0.0] - 2026-12-21
 
 ### Breaking changes

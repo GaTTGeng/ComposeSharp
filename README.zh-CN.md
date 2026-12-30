@@ -144,7 +144,7 @@ foreach (var volume in preview.Volumes)
 请特别留意以下事实：
 
 - `BuildAsync` 会将本地 build context 打包为 tar 并发送给 Docker Engine API。它会应用 `.dockerignore` 或所选 Dockerfile 对应的 `.dockerignore`、保留符号链接与 Unix 文件权限；被忽略的目录树只有在否定规则可能重新包含其后代时才会遍历；它会安全暂存位于上下文外的 Dockerfile，并在创建归档时响应取消。归档会写入临时文件而非进程内存。未赋值的 build argument 会在进程环境存在该变量时继承其值。它支持 Dockerfile、tags、target、build args、labels、`cache_from`、network mode、extra hosts、共享内存与内存限制、单个平台、pull 和 no-cache；`ComposeBuildOptions.LogConsumer` 会接收 Docker 构建状态，构建流中的错误会使操作失败。BuildKit 专用的 `cache_to`、多平台、`privileged`、`builder` 与 progress mode 选择尚未应用。
-- `LogsAsync` 的回调区分标准输出和标准错误，并保留各流内的行顺序；未提供消费者时，控制台输出先显示标准输出，再显示标准错误，不保留两者的交错顺序。
+- `LogsAsync` 的回调区分标准输出和标准错误，并保留各流内的行顺序；未提供消费者时，控制台快照先显示标准输出，再显示标准错误。两种模式均可通过 `Follow = true` 实时接收日志行；取消调用即可停止跟随。
 - `CopyAsync` 使用 Docker archive API，`ExportAsync` 通过 Docker Engine 流式导出服务容器文件系统 tar；两者都可以针对运行中、已停止或已创建的服务容器。复制时，容器侧路径使用 `service:/绝对路径`，本地侧使用文件系统路径；容器路径按目录处理。本地文件上传会写入所有匹配的服务容器；`ComposeCopyOptions.Index` 可指定一个副本，下载时默认只选择一个副本。`ComposeCopyOptions.All` 会包含通过 `RunAsync` 创建的一次性容器，`CopyResult.BytesCopied` 表示所有上传目标的文件内容字节总数。本地符号链接和下载归档中的符号链接会被拒绝；下载时保留 Unix 文件权限，并将硬链接展开为普通文件。
 - `ExportAsync` 的文件输出（类似 `docker compose export -o`）仅支持 Windows 和 Linux。Linux 需要内核和 libc 提供 `statx`；不支持 macOS。请使用可信的本地目录，并确保文件系统支持原子重命名和仅所有者可访问的权限。目标必须不存在或为普通文件，不允许符号链接、重解析点或特殊文件。完整归档先写入同目录的受限临时文件，再一次性替换目标路径；不会回退为复制或原地截断。Linux 输出权限为 `0600`，Windows 使用仅允许所有者访问且不继承的 DACL。旧文件的权限、所有者和硬链接关系不会复制；指向旧文件的其他硬链接仍指向旧内容。
 - 在执行替换前失败或检测到取消时，保留旧输出并尝试清理临时文件。替换成功后不再检查取消。并发导出到同一个普通文件路径时，以最后一次成功替换为准，不提供锁或比较交换。请勿在可由其他人修改目录项或文件类型的目录中使用。替换请求失败后，若结果无法确定（例如网络文件系统），将抛出 `ComposeExportCommitOutcomeUnknownException`；请检查输出后再重试。不会尝试回滚，可能留下受限临时文件。不保证断电后的持久性。
